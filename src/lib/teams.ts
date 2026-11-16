@@ -1,9 +1,12 @@
 import { Lead } from '@/types';
 
-export type TeamsAlertEventType = 'NEW_LEAD' | 'STATUS_UPDATE' | 'CALL_SCHEDULED' | 'REASSIGNED';
+export type TeamsAlertEventType = 'NEW_LEAD' | 'STATUS_UPDATE' | 'CALL_SCHEDULED' | 'REASSIGNED' | 'LEVEL_PROMOTION';
 
 interface SendTeamsOptions {
   previousStatus?: string;
+  promotedToLevel?: number;
+  promotedBy?: string;
+  assignedReason?: string;
   updatedBy?: string;
   customWebhookUrl?: string;
 }
@@ -40,7 +43,11 @@ export async function sendTeamsLeadAlert(
   let title = '🚀 New Lead Received — LeadManager';
   let themeColor = '6C47FF'; // Purple default
 
-  if (eventType === 'STATUS_UPDATE') {
+  if (eventType === 'LEVEL_PROMOTION') {
+    const levelName = options.promotedToLevel === 2 ? 'Level 2 (Sales Team)' : 'Level 3 (Technical Team)';
+    title = `⚡ Lead Promoted to ${levelName}: ${lead.customer}`;
+    themeColor = options.promotedToLevel === 2 ? '3B82F6' : '8B5CF6';
+  } else if (eventType === 'STATUS_UPDATE') {
     title = `🔄 Lead Status Updated: ${lead.customer}`;
     themeColor = lead.status === 'HOT' ? 'EF4444' : '3B82F6';
   } else if (eventType === 'CALL_SCHEDULED') {
@@ -52,15 +59,32 @@ export async function sendTeamsLeadAlert(
   }
 
   const facts: Array<{ title: string; value: string }> = [
+    { title: 'Workflow Stage:', value: lead.workflowLevel === 2 ? 'Level 2 • Sales Team' : lead.workflowLevel === 3 ? 'Level 3 • Technical Team' : 'Level 1 • Lead Intake' },
     { title: 'Customer:', value: lead.customer || 'N/A' },
     { title: 'Company:', value: lead.company || 'N/A' },
     { title: 'Email:', value: lead.email || 'N/A' },
     { title: 'Phone:', value: lead.phone || 'N/A' },
     { title: 'Status:', value: `${lead.status}${lead.status === 'HOT' ? ' 🔥' : ''}` },
     { title: 'AI Score:', value: `${lead.score || 8} / 10` },
+    { title: 'Client Budget:', value: lead.estimatedBudget || 'Not specified' },
+    { title: 'Expected Timeline:', value: lead.timeline || 'Not specified' },
     { title: 'Assigned Specialist:', value: lead.manager || 'Unassigned' },
     { title: 'Source:', value: lead.source || 'Website' },
   ];
+
+  if (lead.levelData?.level1Rating) {
+    facts.push({
+      title: 'AI Quality Rating:',
+      value: `${lead.levelData.level1Rating} / 10`,
+    });
+  }
+
+  if (lead.levelData?.level2ConversionProbability) {
+    facts.push({
+      title: 'Conversion Likelihood:',
+      value: `${lead.levelData.level2ConversionProbability}% (${lead.levelData.level2ConversionRatio || 'High Probability'})`,
+    });
+  }
 
   if (options.previousStatus && options.previousStatus !== lead.status) {
     facts.push({
@@ -90,6 +114,16 @@ export async function sendTeamsLeadAlert(
       facts: facts,
     },
   ];
+
+  // Add Call Discussion if present
+  if (lead.levelData?.level1CallDiscussion) {
+    cardBody.push({
+      type: 'TextBlock',
+      text: `**📞 Lead Manager Call Discussion:**\n"${lead.levelData.level1CallDiscussion}"`,
+      wrap: true,
+      spacing: 'Medium',
+    });
+  }
 
   // Add Message if present
   if (lead.message) {

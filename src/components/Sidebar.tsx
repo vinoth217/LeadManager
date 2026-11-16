@@ -192,11 +192,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span
                   className={`text-[9px] font-bold px-1.5 py-0.2 rounded-md shrink-0 ${
                     currentUserRole === 'admin'
-                      ? 'bg-orange-100 text-[#ff6937]'
-                      : 'bg-blue-100 text-blue-700'
+                      ? 'bg-slate-900 text-white'
+                      : currentUser?.roleLevel === 1
+                      ? 'bg-amber-100 text-amber-800'
+                      : currentUser?.roleLevel === 2
+                      ? 'bg-blue-100 text-blue-800'
+                      : currentUser?.roleLevel === 3
+                      ? 'bg-purple-100 text-purple-800'
+                      : 'bg-slate-100 text-slate-700'
                   }`}
                 >
-                  {currentUserRole === 'admin' ? 'Admin' : 'Member'}
+                  {currentUserRole === 'admin'
+                    ? 'Admin'
+                    : currentUser?.roleLevel === 1
+                    ? 'L1 Lead'
+                    : currentUser?.roleLevel === 2
+                    ? 'L2 Sales'
+                    : currentUser?.roleLevel === 3
+                    ? 'L3 Tech'
+                    : 'Member'}
                 </span>
               </div>
               <div className="text-[11px] text-slate-400 truncate">

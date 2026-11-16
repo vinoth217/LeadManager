@@ -34,6 +34,8 @@ export default function ContactUsPage() {
   const [email, setEmail] = useState('');
   const [countryCode, setCountryCode] = useState('+91');
   const [phone, setPhone] = useState('');
+  const [estimatedBudget, setEstimatedBudget] = useState('$25,000 - $50,000');
+  const [timeline, setTimeline] = useState('Immediate (< 30 Days)');
   const [message, setMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedLead, setSubmittedLead] = useState<{
@@ -96,6 +98,8 @@ export default function ContactUsPage() {
           company: company.trim(),
           email: email.trim(),
           phone: fullPhone,
+          estimatedBudget: estimatedBudget || '$25,000 - $50,000',
+          timeline: timeline || 'Immediate (< 30 Days)',
           message: message.trim() || 'Inquiry submitted through chat lead form',
           source: 'Website',
           focusArea: 'Cloud & Digital Transformation',
@@ -112,6 +116,16 @@ export default function ContactUsPage() {
           reason: data.lead.aiInsights?.assignedReason,
           urgency: data.lead.aiInsights?.urgency,
         });
+
+        // Broadcast lead creation to any open LeadManager tabs
+        try {
+          localStorage.setItem('lead_portal_last_created', Date.now().toString());
+          if (typeof BroadcastChannel !== 'undefined') {
+            const ch = new BroadcastChannel('lead_manager_channel');
+            ch.postMessage({ type: 'LEAD_CREATED', lead: data.lead });
+            ch.close();
+          }
+        } catch {}
       }
     } catch (err) {
       console.error('Submission error:', err);
@@ -413,6 +427,42 @@ export default function ContactUsPage() {
                           placeholder="Enter mobile number here"
                           className="w-full bg-transparent px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none"
                         />
+                      </div>
+                    </div>
+
+                    {/* Client Budget & Timeline */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800 mb-1">
+                          Client Budget
+                        </label>
+                        <select
+                          value={estimatedBudget}
+                          onChange={(e) => setEstimatedBudget(e.target.value)}
+                          className="w-full bg-[#f8fafc] border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:bg-white transition-all cursor-pointer"
+                        >
+                          <option value="<$25,000">&lt; $25,000 (Small Pilot)</option>
+                          <option value="$25,000 - $50,000">$25,000 - $50,000 (Mid-Market)</option>
+                          <option value="$50,000 - $100,000">$50,000 - $100,000 (Growth)</option>
+                          <option value="$100,000 - $250,000">$100,000 - $250,000 (Enterprise)</option>
+                          <option value="$250,000+">$250,000+ (Strategic Large Scale)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800 mb-1">
+                          Expected Timeline
+                        </label>
+                        <select
+                          value={timeline}
+                          onChange={(e) => setTimeline(e.target.value)}
+                          className="w-full bg-[#f8fafc] border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:bg-white transition-all cursor-pointer"
+                        >
+                          <option value="Immediate (< 30 Days)">Immediate (&lt; 30 Days)</option>
+                          <option value="1 - 3 Months">1 - 3 Months</option>
+                          <option value="3 - 6 Months">3 - 6 Months</option>
+                          <option value="Flexible / Planning">Flexible / Planning</option>
+                        </select>
                       </div>
                     </div>
 

@@ -145,72 +145,134 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
               <span className="text-[10px] text-slate-500 font-mono">Default: Password@123</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Preset 1: Admin */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Preset 1: Super Admin */}
               <button
                 type="button"
                 onClick={() => handleSelectPreset('admin@impigertech.com', 'Password@123')}
-                className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer group ${
+                className={`text-left p-3 rounded-xl border transition-all cursor-pointer group ${
                   email === 'admin@impigertech.com'
                     ? 'bg-orange-500/20 border-[#ff6937] ring-1 ring-[#ff6937]'
                     : 'bg-slate-800/70 border-slate-700 hover:border-orange-400/60 hover:bg-slate-800'
                 }`}
               >
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-2">
                     <div className="w-6 h-6 rounded-full bg-slate-900 border border-orange-400/40 text-orange-400 text-[10px] font-bold flex items-center justify-center">
-                      AD
+                      👑
                     </div>
                     <span className="text-xs font-bold text-white group-hover:text-orange-400 transition-colors">
                       Super Admin
                     </span>
                   </div>
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 font-bold">
-                    FULL ACCESS
+                  <span className="text-[8px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 font-bold tracking-wider">
+                    ALL ACCESS
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-300 font-mono truncate">
                   admin@impigertech.com
                 </div>
-                <div className="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
-                  <span>Pass:</span>
-                  <code className="text-slate-300">Password@123</code>
-                  <span className="text-[9px] text-orange-400 ml-auto font-medium">Use ↗</span>
+                <div className="text-[10px] text-slate-400 mt-1 flex items-center justify-between">
+                  <span>Pass: <code className="text-slate-300">Password@123</code></span>
+                  <span className="text-[9px] text-orange-400 font-medium">Auto-Fill ↗</span>
                 </div>
               </button>
 
-              {/* Preset 2: Specialist (Vinoth) */}
-              {/* <button
+              {/* Preset 2: Level 1 - Lead Manager */}
+              <button
                 type="button"
                 onClick={() => handleSelectPreset('vinoth@leadmaster.com', 'Password@123')}
-                className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer group ${
+                className={`text-left p-3 rounded-xl border transition-all cursor-pointer group ${
                   email === 'vinoth@leadmaster.com'
-                    ? 'bg-orange-500/20 border-[#ff6937] ring-1 ring-[#ff6937]'
-                    : 'bg-slate-800/70 border-slate-700 hover:border-orange-400/60 hover:bg-slate-800'
+                    ? 'bg-amber-500/20 border-amber-500 ring-1 ring-amber-500'
+                    : 'bg-slate-800/70 border-slate-700 hover:border-amber-400/60 hover:bg-slate-800'
                 }`}
               >
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-slate-900 border border-blue-400/40 text-blue-400 text-[10px] font-bold flex items-center justify-center">
-                      VN
+                    <div className="w-6 h-6 rounded-full bg-amber-950/80 border border-amber-400/40 text-amber-400 text-[10px] font-bold flex items-center justify-center">
+                      ⚡
                     </div>
-                    <span className="text-xs font-bold text-white group-hover:text-orange-400 transition-colors">
+                    <span className="text-xs font-bold text-white group-hover:text-amber-400 transition-colors">
                       Vinoth
                     </span>
                   </div>
-                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold">
-                    SPECIALIST
+                  <span className="text-[8px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold tracking-wider">
+                    L1 INTAKE
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-300 font-mono truncate">
                   vinoth@leadmaster.com
                 </div>
-                <div className="text-[10px] text-slate-400 mt-1 flex items-center gap-1">
-                  <span>Pass:</span>
-                  <code className="text-slate-300">Password@123</code>
-                  <span className="text-[9px] text-orange-400 ml-auto font-medium">Use ↗</span>
+                <div className="text-[10px] text-slate-400 mt-1 flex items-center justify-between">
+                  <span>Pass: <code className="text-slate-300">Password@123</code></span>
+                  <span className="text-[9px] text-amber-400 font-medium">Auto-Fill ↗</span>
                 </div>
-              </button> */}
+              </button>
+
+              {/* Preset 3: Level 2 - Sales Team */}
+              <button
+                type="button"
+                onClick={() => handleSelectPreset('michael.sales@impigertech.com', 'Password@123')}
+                className={`text-left p-3 rounded-xl border transition-all cursor-pointer group ${
+                  email === 'michael.sales@impigertech.com'
+                    ? 'bg-blue-500/20 border-blue-500 ring-1 ring-blue-500'
+                    : 'bg-slate-800/70 border-slate-700 hover:border-blue-400/60 hover:bg-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center gap-2">
+                    <div className="w-6 h-6 rounded-full bg-blue-950/80 border border-blue-400/40 text-blue-400 text-[10px] font-bold flex items-center justify-center">
+                      💼
+                    </div>
+                    <span className="text-xs font-bold text-white group-hover:text-blue-400 transition-colors">
+                      Michael Chang
+                    </span>
+                  </div>
+                  <span className="text-[8px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold tracking-wider">
+                    L2 SALES
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-300 font-mono truncate">
+                  michael.sales@impigertech.com
+                </div>
+                <div className="text-[10px] text-slate-400 mt-1 flex items-center justify-between">
+                  <span>Pass: <code className="text-slate-300">Password@123</code></span>
+                  <span className="text-[9px] text-blue-400 font-medium">Auto-Fill ↗</span>
+                </div>
+              </button>
+
+              {/* Preset 4: Level 3 - Technical Team */}
+              <button
+                type="button"
+                onClick={() => handleSelectPreset('alex.tech@impigertech.com', 'Password@123')}
+                className={`text-left p-3 rounded-xl border transition-all cursor-pointer group ${
+                  email === 'alex.tech@impigertech.com'
+                    ? 'bg-purple-500/20 border-purple-500 ring-1 ring-purple-500'
+                    : 'bg-slate-800/70 border-slate-700 hover:border-purple-400/60 hover:bg-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center gap-2">
+                    <div className="w-6 h-6 rounded-full bg-purple-950/80 border border-purple-400/40 text-purple-400 text-[10px] font-bold flex items-center justify-center">
+                      🛠️
+                    </div>
+                    <span className="text-xs font-bold text-white group-hover:text-purple-400 transition-colors">
+                      Alex Rivera
+                    </span>
+                  </div>
+                  <span className="text-[8px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold tracking-wider">
+                    L3 TECH REVIEW
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-300 font-mono truncate">
+                  alex.tech@impigertech.com
+                </div>
+                <div className="text-[10px] text-slate-400 mt-1 flex items-center justify-between">
+                  <span>Pass: <code className="text-slate-300">Password@123</code></span>
+                  <span className="text-[9px] text-purple-400 font-medium">Auto-Fill ↗</span>
+                </div>
+              </button>
             </div>
           </div>
         </div>

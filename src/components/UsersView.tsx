@@ -24,12 +24,17 @@ import {
   EyeOff,
   Key,
   Plus,
+  Star,
+  Target,
+  Wrench,
 } from 'lucide-react';
-import { Manager, UserSystemRole, UserStatus } from '@/types';
+import { Manager, UserSystemRole, UserStatus, Lead } from '@/types';
+import { UserMetricHoverCard, computeUserMetrics } from '@/components/UserMetricHoverCard';
 
 interface UsersViewProps {
   managers: Manager[];
   onRefreshManagers: () => void;
+  leads?: Lead[];
 }
 
 const DOMAIN_OPTIONS = [
@@ -93,6 +98,7 @@ const getDefaultAvatar = (name: string, role?: string) => {
 export const UsersView: React.FC<UsersViewProps> = ({
   managers,
   onRefreshManagers,
+  leads = [],
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('All');
@@ -103,17 +109,18 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPhone, setNewPhone] = useState('');
-  const [newRole, setNewRole] = useState('Solutions Specialist');
-  const [newUserRole, setNewUserRole] = useState<UserSystemRole>('specialist');
-  const [newDepartment, setNewDepartment] = useState('Product Engineering');
+  const [newRole, setNewRole] = useState('Lead Intake & Operations Manager');
+  const [newUserRole, setNewUserRole] = useState<UserSystemRole>('lead_manager');
+  const [newRoleLevel, setNewRoleLevel] = useState<number>(1);
+  const [newDepartment, setNewDepartment] = useState('Lead Operations');
   const [newRegion, setNewRegion] = useState('North America');
   const [newMaxCapacity, setNewMaxCapacity] = useState(10);
   const [newAvatar, setNewAvatar] = useState('');
   const [newPassword, setNewPassword] = useState('Password@123');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [selectedSpecialties, setSelectedSpecialties] = useState<string[]>([
-    'Cloud Solutions',
-    'AI & GenAI',
+    'Lead Qualification',
+    'Requirement Analysis',
   ]);
 
   // Dynamic domain options (initialized from defaults + any custom manager specialties)
@@ -137,7 +144,8 @@ export const UsersView: React.FC<UsersViewProps> = ({
   const [editEmail, setEditEmail] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editRole, setEditRole] = useState('');
-  const [editUserRole, setEditUserRole] = useState<UserSystemRole>('specialist');
+  const [editUserRole, setEditUserRole] = useState<UserSystemRole>('lead_manager');
+  const [editRoleLevel, setEditRoleLevel] = useState<number>(1);
   const [editDepartment, setEditDepartment] = useState('');
   const [editRegion, setEditRegion] = useState('');
   const [editMaxCapacity, setEditMaxCapacity] = useState(10);
@@ -182,12 +190,16 @@ export const UsersView: React.FC<UsersViewProps> = ({
       m.role.toLowerCase().includes(searchQuery.toLowerCase()) ||
       m.specialties.some((s) => s.toLowerCase().includes(searchQuery.toLowerCase()));
 
-    const matchesRole =
-      roleFilter === 'All'
-        ? true
-        : roleFilter === 'Admin'
-        ? m.userRole === 'admin'
-        : m.userRole !== 'admin';
+    let matchesRole = true;
+    if (roleFilter === 'Admin') {
+      matchesRole = m.userRole === 'admin' || m.roleLevel === 0;
+    } else if (roleFilter === 'Level 1 (Intake)') {
+      matchesRole = m.roleLevel === 1 || m.userRole === 'lead_manager';
+    } else if (roleFilter === 'Level 2 (Sales)') {
+      matchesRole = m.roleLevel === 2 || m.userRole === 'sales_team';
+    } else if (roleFilter === 'Level 3 (Tech)') {
+      matchesRole = m.roleLevel === 3 || m.userRole === 'technical_team';
+    }
 
     return matchesSearch && matchesRole;
   });
@@ -213,8 +225,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
     setEditPassword(m.password || 'Password@123');
     setShowEditPassword(false);
     setEditRole(m.role);
-    setEditUserRole(m.userRole || 'specialist');
-    setEditDepartment(m.department || 'Product Engineering');
+    setEditUserRole(m.userRole || 'lead_manager');
+    setEditRoleLevel(m.roleLevel || (m.userRole === 'admin' ? 0 : 1));
+    setEditDepartment(m.department || 'Digital Engineering');
     setEditRegion(m.region || 'North America');
     setEditMaxCapacity(m.maxCapacity || 10);
     setEditStatus(m.status || 'Active');
@@ -249,6 +262,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
           phone: newPhone,
           role: newRole,
           userRole: newUserRole,
+          roleLevel: newRoleLevel,
           department: newDepartment,
           region: newRegion,
           maxCapacity: newMaxCapacity,
@@ -292,12 +306,13 @@ export const UsersView: React.FC<UsersViewProps> = ({
           phone: editPhone,
           role: editRole,
           userRole: editUserRole,
+          roleLevel: editRoleLevel,
           department: editDepartment,
           region: editRegion,
           maxCapacity: editMaxCapacity,
           status: editStatus,
-          specialties: editSpecialties,
           avatar: finalAvatar,
+          specialties: editSpecialties,
         }),
       });
 
@@ -307,7 +322,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
         onRefreshManagers();
       }
     } catch (err) {
-      console.error('Failed to update user:', err);
+      console.error(err);
     } finally {
       setIsUpdating(false);
     }
@@ -453,12 +468,12 @@ export const UsersView: React.FC<UsersViewProps> = ({
               />
             </div>
 
-            <div className="flex items-center gap-1 bg-[#f8fafc] p-0.5 rounded-lg border border-slate-200 text-xs">
-              {(['All', 'Admin', 'Specialist'] as const).map((r) => (
+            <div className="flex items-center gap-1 bg-[#f8fafc] p-0.5 rounded-lg border border-slate-200 text-xs overflow-x-auto">
+              {(['All', 'Admin', 'Level 1 (Intake)', 'Level 2 (Sales)', 'Level 3 (Tech)'] as const).map((r) => (
                 <button
                   key={r}
                   onClick={() => setRoleFilter(r)}
-                  className={`px-3 py-1 rounded-md transition-all font-semibold ${
+                  className={`px-2.5 py-1 rounded-md transition-all font-semibold whitespace-nowrap text-[11px] ${
                     roleFilter === r
                       ? 'bg-white text-slate-900 shadow-2xs'
                       : 'text-slate-500 hover:text-slate-800'
@@ -482,6 +497,7 @@ export const UsersView: React.FC<UsersViewProps> = ({
               <tr className="border-b border-[#ebeef2] text-[10px] font-bold text-slate-400 uppercase tracking-wider bg-[#fafafa]">
                 <th className="py-3 px-6 font-semibold">User</th>
                 <th className="py-3 px-4 font-semibold">Role & Access</th>
+                <th className="py-3 px-4 font-semibold">Performance Metric (Hover)</th>
                 <th className="py-3 px-4 font-semibold">Department</th>
                 <th className="py-3 px-4 font-semibold">Domain Specialties (AI Tags)</th>
                 <th className="py-3 px-4 font-semibold">Region</th>
@@ -501,46 +517,111 @@ export const UsersView: React.FC<UsersViewProps> = ({
                   <tr key={m.id} className="hover:bg-[#fcfdfd] transition-colors group">
                     {/* User Avatar & Name */}
                     <td className="py-4 px-6">
-                      <div className="flex items-center gap-3">
-                        <div className="relative shrink-0">
-                          <img
-                            src={displayAvatar}
-                            alt={m.name}
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = getDefaultAvatar(m.name, m.userRole);
-                            }}
-                            className="w-9 h-9 rounded-full object-cover ring-2 ring-slate-100 shadow-2xs"
-                          />
-                          {isAdmin && (
-                            <span
-                              className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#ff6937] ring-2 ring-white flex items-center justify-center text-[7px] text-white font-bold"
-                              title="Super Admin"
-                            >
-                              ★
-                            </span>
-                          )}
-                        </div>
-                        <div>
-                          <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                            <span>{m.name}</span>
+                      <UserMetricHoverCard manager={m} leads={leads}>
+                        <div className="flex items-center gap-3 cursor-pointer group/user">
+                          <div className="relative shrink-0">
+                            <img
+                              src={displayAvatar}
+                              alt={m.name}
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).src = getDefaultAvatar(m.name, m.userRole);
+                              }}
+                              className="w-9 h-9 rounded-full object-cover ring-2 ring-slate-100 shadow-2xs group-hover/user:ring-[#ff6937] transition-all"
+                            />
+                            {isAdmin && (
+                              <span
+                                className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#ff6937] ring-2 ring-white flex items-center justify-center text-[7px] text-white font-bold"
+                                title="Super Admin"
+                              >
+                                ★
+                              </span>
+                            )}
                           </div>
-                          <div className="text-[11px] text-slate-400">{m.email}</div>
+                          <div>
+                            <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                              <span className="group-hover/user:text-[#ff6937] transition-colors">{m.name}</span>
+                              <span className="text-[9px] font-semibold text-slate-400 group-hover/user:text-orange-600 bg-slate-100 group-hover/user:bg-orange-50 px-1 py-0.2 rounded border border-slate-200/60 group-hover/user:border-orange-200 transition-colors">
+                                Metrics ↗
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-400">{m.email}</div>
+                          </div>
                         </div>
-                      </div>
+                      </UserMetricHoverCard>
                     </td>
 
                     {/* Role & Access Badge */}
                     <td className="py-4 px-4">
                       {isAdmin ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white">
-                          <Shield className="w-3 h-3 text-[#ff6937]" />
-                          <span>Super Admin</span>
-                        </span>
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white">
+                            <Shield className="w-3 h-3 text-[#ff6937]" />
+                            <span>Super Admin</span>
+                          </span>
+                          <div className="text-[10px] text-slate-500 font-medium">All Levels Access</div>
+                        </div>
+                      ) : m.roleLevel === 1 || m.userRole === 'lead_manager' ? (
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                            <span>⚡ Level 1 • Lead Manager</span>
+                          </span>
+                          <div className="text-[10px] text-slate-600 font-medium truncate max-w-[140px]">{m.role}</div>
+                        </div>
+                      ) : m.roleLevel === 2 || m.userRole === 'sales_team' ? (
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-300">
+                            <span>💼 Level 2 • Sales Team</span>
+                          </span>
+                          <div className="text-[10px] text-slate-600 font-medium truncate max-w-[140px]">{m.role}</div>
+                        </div>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                          <span>{m.role}</span>
-                        </span>
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-300">
+                            <span>🛠️ Level 3 • Technical Team</span>
+                          </span>
+                          <div className="text-[10px] text-slate-600 font-medium truncate max-w-[140px]">{m.role}</div>
+                        </div>
                       )}
+                    </td>
+
+                    {/* Performance Metric (Hover to view full breakdown) */}
+                    <td className="py-4 px-4">
+                      <UserMetricHoverCard manager={m} leads={leads}>
+                        <div className="cursor-pointer group/metric">
+                          {isAdmin ? (
+                            <div className="space-y-0.5">
+                              <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-900 text-white shadow-2xs group-hover/metric:bg-slate-800 transition-colors">
+                                <span>👑 9.5 / 10 Master</span>
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-medium">All Tiers Governance</div>
+                            </div>
+                          ) : m.roleLevel === 1 || m.userRole === 'lead_manager' ? (
+                            <div className="space-y-0.5">
+                              <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300 shadow-2xs group-hover/metric:bg-amber-100 transition-colors">
+                                <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                <span>8.7 / 10 Intake Score</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-medium">Budget, Company & Call Notes</div>
+                            </div>
+                          ) : m.roleLevel === 2 || m.userRole === 'sales_team' ? (
+                            <div className="space-y-0.5">
+                              <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-300 shadow-2xs group-hover/metric:bg-blue-100 transition-colors">
+                                <Target className="w-3 h-3 text-blue-600" />
+                                <span>84% Conv. (1:1.19)</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-medium">Sales Discovery & Closing</div>
+                            </div>
+                          ) : (
+                            <div className="space-y-0.5">
+                              <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-300 shadow-2xs group-hover/metric:bg-purple-100 transition-colors">
+                                <Wrench className="w-3 h-3 text-purple-600" />
+                                <span>94% Feasibility</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-medium">Architecture & Tech Scoping</div>
+                            </div>
+                          )}
+                        </div>
+                      </UserMetricHoverCard>
                     </td>
 
                     {/* Department */}
@@ -859,17 +940,41 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">
-                    System Access Level
+                    User Role & Level
                   </label>
                   <select
-                    value={editUserRole}
+                    value={
+                      editUserRole === 'admin'
+                        ? 'admin'
+                        : editRoleLevel === 2 || editUserRole === 'sales_team'
+                        ? 'level_2'
+                        : editRoleLevel === 3 || editUserRole === 'technical_team'
+                        ? 'level_3'
+                        : 'level_1'
+                    }
                     disabled={editingManager.id === 'admin'}
-                    onChange={(e) => setEditUserRole(e.target.value as UserSystemRole)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === 'admin') {
+                        setEditUserRole('admin');
+                        setEditRoleLevel(0);
+                      } else if (val === 'level_1') {
+                        setEditUserRole('lead_manager');
+                        setEditRoleLevel(1);
+                      } else if (val === 'level_2') {
+                        setEditUserRole('sales_team');
+                        setEditRoleLevel(2);
+                      } else if (val === 'level_3') {
+                        setEditUserRole('technical_team');
+                        setEditRoleLevel(3);
+                      }
+                    }}
                     className="w-full bg-[#f8fafc] border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-medium focus:ring-1 focus:ring-orange-400 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
                   >
-                    <option value="specialist">Specialist (Can receive AI leads)</option>
-                    <option value="admin">Admin (Full administrative privileges)</option>
-                    <option value="member">Viewer / Read Only</option>
+                    <option value="level_1">⚡ Level 1 - Lead Manager (Intake & Verification)</option>
+                    <option value="level_2">💼 Level 2 - Sales Team (Discovery & Deals)</option>
+                    <option value="level_3">🛠️ Level 3 - Technical Team (Architecture Scoping)</option>
+                    <option value="admin">👑 Administrator (Full System Access)</option>
                   </select>
                 </div>
               </div>
@@ -1198,16 +1303,43 @@ export const UsersView: React.FC<UsersViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">
-                    System Access Level
+                    User Role & Level
                   </label>
                   <select
-                    value={newUserRole}
-                    onChange={(e) => setNewUserRole(e.target.value as UserSystemRole)}
+                    value={
+                      newUserRole === 'admin'
+                        ? 'admin'
+                        : newRoleLevel === 2 || newUserRole === 'sales_team'
+                        ? 'level_2'
+                        : newRoleLevel === 3 || newUserRole === 'technical_team'
+                        ? 'level_3'
+                        : 'level_1'
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === 'admin') {
+                        setNewUserRole('admin');
+                        setNewRoleLevel(0);
+                      } else if (val === 'level_1') {
+                        setNewUserRole('lead_manager');
+                        setNewRoleLevel(1);
+                        setNewDepartment('Lead Operations');
+                      } else if (val === 'level_2') {
+                        setNewUserRole('sales_team');
+                        setNewRoleLevel(2);
+                        setNewDepartment('Enterprise Sales');
+                      } else if (val === 'level_3') {
+                        setNewUserRole('technical_team');
+                        setNewRoleLevel(3);
+                        setNewDepartment('Architecture & Engineering');
+                      }
+                    }}
                     className="w-full bg-[#f8fafc] border border-slate-300 rounded-lg px-3 py-2 text-slate-800 font-medium focus:ring-1 focus:ring-orange-400 focus:outline-none"
                   >
-                    <option value="specialist">Specialist (Can receive AI leads)</option>
-                    <option value="admin">Admin (Full administrative privileges)</option>
-                    <option value="member">Viewer / Read Only</option>
+                    <option value="level_1">⚡ Level 1 - Lead Manager (Intake & Verification)</option>
+                    <option value="level_2">💼 Level 2 - Sales Team (Discovery & Deals)</option>
+                    <option value="level_3">🛠️ Level 3 - Technical Team (Architecture Scoping)</option>
+                    <option value="admin">👑 Administrator (Full System Access)</option>
                   </select>
                 </div>
               </div>

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { X, UserCheck, Sparkles, Plus, ShieldCheck } from 'lucide-react';
 import { Manager } from '@/types';
+import { UserMetricHoverCard } from '@/components/UserMetricHoverCard';
 
 interface ManagersModalProps {
   isOpen: boolean;
@@ -48,66 +49,70 @@ export const ManagersModal: React.FC<ManagersModalProps> = ({
         <div className="p-6 overflow-y-auto space-y-4">
           <div className="space-y-3">
             {managers.map((m) => (
-              <div
-                key={m.id}
-                className="p-4 rounded-xl border border-orange-200 bg-orange-50/20 flex flex-col gap-3"
-              >
-                <div className="flex items-start gap-3">
-                  <img
-                    src={m.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name)}&background=ff6937&color=ffffff&bold=true`}
-                    alt={m.name}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name)}&background=ff6937&color=ffffff&bold=true`;
-                    }}
-                    className="w-11 h-11 rounded-full object-cover ring-2 ring-orange-300 shrink-0 bg-slate-900"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                        {m.name}
-                        <span className="text-[10px] bg-orange-100 text-orange-700 font-bold px-1.5 py-0.5 rounded">
-                          Primary Admin
+              <UserMetricHoverCard key={m.id} manager={m} className="w-full">
+                <div
+                  className="p-4 rounded-xl border border-orange-200 bg-orange-50/20 hover:bg-orange-50/40 transition-colors cursor-pointer flex flex-col gap-3 group"
+                >
+                  <div className="flex items-start gap-3">
+                    <img
+                      src={m.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name)}&background=ff6937&color=ffffff&bold=true`}
+                      alt={m.name}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name)}&background=ff6937&color=ffffff&bold=true`;
+                      }}
+                      className="w-11 h-11 rounded-full object-cover ring-2 ring-orange-300 shrink-0 bg-slate-900 group-hover:ring-orange-500 transition-all"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                          {m.name}
+                          <span className="text-[10px] bg-orange-100 text-orange-700 font-bold px-1.5 py-0.5 rounded">
+                            {m.userRole === 'admin' ? 'Primary Admin' : `Level ${m.roleLevel || 1}`}
+                          </span>
+                          <span className="text-[9px] text-orange-600 font-semibold bg-white border border-orange-200 px-1 rounded">
+                            Hover for Metrics ↗
+                          </span>
                         </span>
-                      </span>
-                      <span className="text-[11px] text-slate-400 font-mono">
-                        {m.region}
-                      </span>
+                        <span className="text-[11px] text-slate-400 font-mono">
+                          {m.region}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-600 font-medium mt-0.5">
+                        {m.role}
+                      </div>
+                      <div className="text-xs text-slate-400">{m.email}</div>
                     </div>
-                    <div className="text-xs text-slate-600 font-medium mt-0.5">
-                      {m.role}
+                  </div>
+
+                  {/* Specialties */}
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                      Managed Domains
                     </div>
-                    <div className="text-xs text-slate-400">{m.email}</div>
+                    <div className="flex flex-wrap gap-1">
+                      {m.specialties.map((s, idx) => (
+                        <span
+                          key={idx}
+                          className="px-2 py-0.5 bg-white border border-slate-200 text-slate-700 rounded text-[11px] font-medium"
+                        >
+                          {s}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
 
-                {/* Specialties */}
-                <div>
-                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                    Managed Domains
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {m.specialties.map((s, idx) => (
-                      <span
-                        key={idx}
-                        className="px-2 py-0.5 bg-white border border-slate-200 text-slate-700 rounded text-[11px] font-medium"
-                      >
-                        {s}
-                      </span>
-                    ))}
+                  {/* Workload Indicator */}
+                  <div className="pt-2 border-t border-orange-100/80 flex items-center justify-between text-xs">
+                    <span className="text-slate-500">
+                      Active Assigned Leads: <strong className="text-slate-900">{m.activeLeads}</strong>
+                    </span>
+                    <span className="text-emerald-600 font-semibold text-[11px] flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      Operational & Ready
+                    </span>
                   </div>
                 </div>
-
-                {/* Workload Indicator */}
-                <div className="pt-2 border-t border-orange-100/80 flex items-center justify-between text-xs">
-                  <span className="text-slate-500">
-                    Active Assigned Leads: <strong className="text-slate-900">{m.activeLeads}</strong>
-                  </span>
-                  <span className="text-emerald-600 font-semibold text-[11px] flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    Operational & Ready
-                  </span>
-                </div>
-              </div>
+              </UserMetricHoverCard>
             ))}
           </div>
 

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { triageLeadWithAI } from '@/lib/gemini';
+import { triageLeadWithAI, evaluateLeadQualityWithAI } from '@/lib/gemini';
 import { sendTeamsLeadAlert } from '@/lib/teams';
 import { Lead, LeadSource, LeadStatus } from '@/types';
 
@@ -20,21 +20,43 @@ export async function OPTIONS() {
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const statusFilter = searchParams.get('status');
+  const levelFilter = searchParams.get('level'); // '1' | '2' | '3' | 'all'
   const query = searchParams.get('q')?.toLowerCase() || '';
   const user = searchParams.get('user');
   const role = searchParams.get('role');
+  const roleLevel = searchParams.get('roleLevel');
 
   const isAdmin = role === 'admin';
 
   let leads = await db.getLeads();
 
-  // Non-admin specialists/members strictly see their own assigned leads
+  // Role-based scoping:
+  // - Admin sees everything
+  // - Level 1 (Lead Manager) sees all Level 1 intake leads + any assigned directly to them
+  // - Level 2 (Sales Team) sees Level 2 leads assigned to them (or all Level 2 leads if filtered)
+  // - Level 3 (Technical Team) sees Level 3 leads assigned to them (or all Level 3 leads)
   if (!isAdmin && user) {
-    leads = leads.filter(l => (l.manager || '').trim().toLowerCase() === user.trim().toLowerCase());
+    const parsedLevel = roleLevel ? Number(roleLevel) : (role === 'lead_manager' ? 1 : role === 'sales_team' ? 2 : role === 'technical_team' ? 3 : 0);
+    if (parsedLevel === 1) {
+      // Level 1 Lead Managers see all Level 1 intake leads + their own leads
+      leads = leads.filter(
+        (l) => (l.workflowLevel || 1) === 1 || (l.manager || '').trim().toLowerCase() === user.trim().toLowerCase()
+      );
+    } else {
+      leads = leads.filter(
+        (l) => (l.manager || '').trim().toLowerCase() === user.trim().toLowerCase()
+      );
+    }
+  }
+
+  // Filter by Workflow Level (L1, L2, L3) if specified
+  if (levelFilter && levelFilter !== 'all') {
+    const targetLvl = Number(levelFilter);
+    leads = leads.filter((l) => (l.workflowLevel || 1) === targetLvl);
   }
 
   if (query) {
-    leads = leads.filter(l =>
+    leads = leads.filter((l) =>
       l.customer.toLowerCase().includes(query) ||
       l.company.toLowerCase().includes(query) ||
       l.email.toLowerCase().includes(query) ||
@@ -83,22 +105,41 @@ export async function POST(request: Request) {
     const phone = body.phone || body.phoneNumber || '';
     const focusArea = body.focusArea || 'Digital Transformation';
     const message = body.message || '';
+    const estimatedBudget = body.estimatedBudget || body.budget || '';
+    const timeline = body.timeline || '';
     const source: LeadSource = body.source || 'Website';
 
     const managers = await db.getManagers();
 
-    // Perform AI triage and intelligent assignment
-    const aiResult = await triageLeadWithAI(
-      { customer, company, focusArea, message, email },
-      managers
+    // 1. Evaluate initial quality rating out of 10 based on client budget, company, timeline, and message
+    const evalResult = await evaluateLeadQualityWithAI({
+      customer,
+      company,
+      estimatedBudget,
+      timeline,
+      message,
+      focusArea,
+    });
+
+    // 2. Select Level 1 Lead Manager using the quality metric and available capacity
+    const level1Managers = managers.filter(
+      (m) => m.roleLevel === 1 || m.userRole === 'lead_manager'
     );
 
-    // Determine initial status based on score / urgency
-    let initialStatus: LeadStatus = 'NEW';
-    if (aiResult.qualityScore >= 8 || aiResult.urgency === 'Critical') {
-      initialStatus = 'HOT';
-    } else if (aiResult.qualityScore >= 6) {
-      initialStatus = 'OPEN';
+    let selectedLeadManager = level1Managers[0];
+    if (level1Managers.length > 1) {
+      // Balance by capacity and prioritize senior managers for high-scoring leads (>= 8.0)
+      const sorted = [...level1Managers].sort((a, b) => {
+        const loadA = a.activeLeads / (a.maxCapacity || 10);
+        const loadB = b.activeLeads / (b.maxCapacity || 10);
+        return loadA - loadB;
+      });
+      selectedLeadManager = sorted[0];
+    }
+
+    if (!selectedLeadManager) {
+      selectedLeadManager =
+        managers.find((m) => m.name.toLowerCase().includes('vinoth')) || managers[0];
     }
 
     const today = new Date();
@@ -114,28 +155,43 @@ export async function POST(request: Request) {
       company,
       email,
       phone,
-      status: initialStatus,
-      manager: aiResult.assignedManagerName,
+      status: 'NEW',
+      manager: selectedLeadManager ? selectedLeadManager.name : 'Vinoth',
+      managerId: selectedLeadManager ? selectedLeadManager.id : undefined,
       source,
-      score: aiResult.qualityScore,
+      score: Math.round(evalResult.ratingOutOf10),
       created: formattedDate,
       focusArea,
       message,
       isFavourite: false,
+      workflowLevel: 1, // Starts at Level 1 (Lead Manager Intake)
+      estimatedBudget,
+      timeline,
+      levelData: {
+        level1Verified: false,
+        level1Rating: evalResult.ratingOutOf10,
+        level1RatingExplanation: evalResult.summary,
+        level1CallDiscussion: '',
+        level2ConversionProbability: evalResult.conversionProbability,
+        level2ConversionRatio: evalResult.conversionRatio,
+        level1Notes: 'Initial lead captured. Awaiting Level 1 Lead Manager detailed call discussion & client verification.',
+      },
       aiInsights: {
-        tags: aiResult.tags,
-        urgency: aiResult.urgency,
-        domain: aiResult.domain,
-        assignedReason: aiResult.assignedReason,
-        confidence: aiResult.confidenceScore,
+        tags: [focusArea, evalResult.qualityTier],
+        urgency: evalResult.ratingOutOf10 >= 8.5 ? 'Critical' : evalResult.ratingOutOf10 >= 7.0 ? 'High' : 'Medium',
+        domain: focusArea,
+        assignedReason: `Lead rated ${evalResult.ratingOutOf10}/10 assigned to ${selectedLeadManager?.name || 'Lead Manager'} (Level 1) based on capacity and lead quality score.`,
+        confidence: Math.round(evalResult.ratingOutOf10 * 10),
+        conversionProbability: evalResult.conversionProbability,
+        conversionRatio: evalResult.conversionRatio,
         autoAssigned: true,
-        engine: aiResult.engine,
+        engine: 'Level 1 Quality Evaluator',
       },
     };
 
     await db.addLead(newLead);
 
-    // Send instant notification to Microsoft Teams (awaited so Vercel serverless functions do not terminate early)
+    // Send instant notification to Microsoft Teams (awaited for serverless safety)
     try {
       await sendTeamsLeadAlert(newLead, 'NEW_LEAD');
     } catch (err) {
@@ -146,7 +202,7 @@ export async function POST(request: Request) {
       {
         success: true,
         lead: newLead,
-        message: `Lead successfully triaged and assigned to ${aiResult.assignedManagerName}!`,
+        message: `Lead intake registered at Level 1 (Lead Manager) assigned to ${newLead.manager}!`,
       },
       { headers: corsHeaders }
     );

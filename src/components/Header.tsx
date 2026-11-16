@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Lead, Manager } from '@/types';
 import { EmbedSnippetModal } from './EmbedSnippetModal';
+import { UserMetricHoverCard } from './UserMetricHoverCard';
 
 interface HeaderProps {
   totalCount: number;
@@ -33,6 +34,7 @@ interface HeaderProps {
   activeView: 'dashboard' | 'leads' | 'users';
   currentUser?: Manager | null;
   onLogout?: () => void;
+  onSwitchUser?: (user: Manager) => void;
 }
 
 interface NotificationItem {
@@ -56,6 +58,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeView,
   currentUser,
   onLogout,
+  onSwitchUser,
 }) => {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -429,11 +432,31 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
             <div className="text-left hidden md:block">
-              <div className="text-xs font-bold text-slate-900 leading-tight group-hover:text-[#ff6937] transition-colors truncate max-w-[120px]">
+              <div className="text-xs font-bold text-slate-900 leading-tight group-hover:text-[#ff6937] transition-colors truncate max-w-[130px]">
                 {user.name}
               </div>
-              <div className="text-[10px] text-slate-400 font-medium truncate max-w-[120px]">
-                {user.role}
+              <div className="flex items-center gap-1 mt-0.5">
+                {user.userRole === 'admin' ? (
+                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-900 text-white">
+                    👑 Admin
+                  </span>
+                ) : user.roleLevel === 1 ? (
+                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                    ⚡ L1 Intake
+                  </span>
+                ) : user.roleLevel === 2 ? (
+                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                    💼 L2 Sales
+                  </span>
+                ) : user.roleLevel === 3 ? (
+                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                    🛠️ L3 Tech
+                  </span>
+                ) : (
+                  <div className="text-[10px] text-slate-400 font-medium truncate max-w-[120px]">
+                    {user.role}
+                  </div>
+                )}
               </div>
             </div>
             <ChevronDown
@@ -552,7 +575,181 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Workflow Role Level Scope Box */}
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1 mt-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center justify-between">
+                    <span>Role Level Scope</span>
+                    <span className="font-semibold text-slate-700">
+                      {user.userRole === 'admin'
+                        ? '👑 Super Admin'
+                        : user.roleLevel === 1
+                        ? '⚡ Level 1'
+                        : user.roleLevel === 2
+                        ? '💼 Level 2'
+                        : '🛠️ Level 3'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 leading-snug">
+                    {user.userRole === 'admin'
+                      ? 'Full unrestricted oversight across all levels, leads pipeline, and team user directory.'
+                      : user.roleLevel === 1
+                      ? 'Level 1: Lead Intake, client info verification, and Gemini AI assignment to Level 2 Sales.'
+                      : user.roleLevel === 2
+                      ? 'Level 2: Commercial qualification, customer call scheduling, proposal negotiations, and L3 escalation.'
+                      : 'Level 3: Technical architecture feasibility, tech stack recommendation, and effort scoping.'}
+                  </p>
+                </div>
               </div>
+
+              {/* Quick Role Switcher for Developer/Demo Testing */}
+              {onSwitchUser && (
+                <div className="py-2.5 border-b border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Switch Role View (Demo)
+                    </span>
+                    <span className="text-[9px] text-orange-500 font-semibold">1-Click</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(() => {
+                      const adminTarget = (managers.find((m) => m.userRole === 'admin') || {
+                        id: 'usr_admin',
+                        name: 'Super Admin',
+                        email: 'admin@impigertech.com',
+                        role: 'System Administrator',
+                        userRole: 'admin',
+                        roleLevel: 0,
+                        status: 'Active',
+                        specialties: ['Digital Transformation', 'Enterprise Triage'],
+                        region: 'Global',
+                        activeLeads: 0,
+                        maxCapacity: 100,
+                      }) as Manager;
+
+                      return (
+                        <UserMetricHoverCard manager={adminTarget} leads={leads}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsProfileOpen(false);
+                              onSwitchUser(adminTarget);
+                            }}
+                            className="w-full p-1.5 rounded-lg border border-slate-200 hover:border-slate-800 text-left bg-white hover:bg-slate-50 transition-colors"
+                          >
+                            <div className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
+                              <span>👑 Admin</span>
+                            </div>
+                            <div className="text-[9px] text-slate-400 truncate">Super Admin</div>
+                          </button>
+                        </UserMetricHoverCard>
+                      );
+                    })()}
+
+                    {(() => {
+                      const l1Target = (managers.find((m) => m.roleLevel === 1) || {
+                        id: 'usr_vinoth',
+                        name: 'Vinoth',
+                        email: 'vinoth@leadmaster.com',
+                        role: 'Lead Manager',
+                        userRole: 'lead_manager',
+                        roleLevel: 1,
+                        status: 'Active',
+                        specialties: ['Lead Intake', 'Qualification'],
+                        region: 'Global',
+                        activeLeads: 2,
+                        maxCapacity: 20,
+                      }) as Manager;
+
+                      return (
+                        <UserMetricHoverCard manager={l1Target} leads={leads}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsProfileOpen(false);
+                              onSwitchUser(l1Target);
+                            }}
+                            className="w-full p-1.5 rounded-lg border border-amber-200 hover:border-amber-400 text-left bg-amber-50/50 hover:bg-amber-50 transition-colors"
+                          >
+                            <div className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                              <span>⚡ Level 1</span>
+                            </div>
+                            <div className="text-[9px] text-amber-700 truncate">Lead Manager</div>
+                          </button>
+                        </UserMetricHoverCard>
+                      );
+                    })()}
+
+                    {(() => {
+                      const l2Target = (managers.find((m) => m.roleLevel === 2) || {
+                        id: 'usr_michael',
+                        name: 'Michael Chang',
+                        email: 'michael.sales@impigertech.com',
+                        role: 'Sales Specialist',
+                        userRole: 'sales_team',
+                        roleLevel: 2,
+                        status: 'Active',
+                        specialties: ['Cloud Solutions', 'AWS'],
+                        region: 'North America',
+                        activeLeads: 1,
+                        maxCapacity: 10,
+                      }) as Manager;
+
+                      return (
+                        <UserMetricHoverCard manager={l2Target} leads={leads}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsProfileOpen(false);
+                              onSwitchUser(l2Target);
+                            }}
+                            className="w-full p-1.5 rounded-lg border border-blue-200 hover:border-blue-400 text-left bg-blue-50/50 hover:bg-blue-50 transition-colors"
+                          >
+                            <div className="text-[11px] font-bold text-blue-900 flex items-center gap-1">
+                              <span>💼 Level 2</span>
+                            </div>
+                            <div className="text-[9px] text-blue-700 truncate">Sales Team</div>
+                          </button>
+                        </UserMetricHoverCard>
+                      );
+                    })()}
+
+                    {(() => {
+                      const l3Target = (managers.find((m) => m.roleLevel === 3) || {
+                        id: 'usr_alex',
+                        name: 'Alex Rivera',
+                        email: 'alex.tech@impigertech.com',
+                        role: 'Lead Architect',
+                        userRole: 'technical_team',
+                        roleLevel: 3,
+                        status: 'Active',
+                        specialties: ['Microservices', 'System Design'],
+                        region: 'North America',
+                        activeLeads: 1,
+                        maxCapacity: 10,
+                      }) as Manager;
+
+                      return (
+                        <UserMetricHoverCard manager={l3Target} leads={leads}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsProfileOpen(false);
+                              onSwitchUser(l3Target);
+                            }}
+                            className="w-full p-1.5 rounded-lg border border-purple-200 hover:border-purple-400 text-left bg-purple-50/50 hover:bg-purple-50 transition-colors"
+                          >
+                            <div className="text-[11px] font-bold text-purple-900 flex items-center gap-1">
+                              <span>🛠️ Level 3</span>
+                            </div>
+                            <div className="text-[9px] text-purple-700 truncate">Tech Team</div>
+                          </button>
+                        </UserMetricHoverCard>
+                      );
+                    })()}
+                  </div>
+                </div>
+              )}
 
               {/* Sign Out Action */}
               {onLogout && (

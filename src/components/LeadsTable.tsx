@@ -12,8 +12,11 @@ import {
   AlertTriangle,
   X,
   Inbox,
+  FileDown,
 } from 'lucide-react';
-import { Lead, LeadStatus } from '@/types';
+import { Lead, LeadStatus, Manager } from '@/types';
+import { UserMetricHoverCard } from '@/components/UserMetricHoverCard';
+import { downloadBRDDocument } from '@/lib/brdGenerator';
 
 interface LeadsTableProps {
   leads: Lead[];
@@ -23,6 +26,7 @@ interface LeadsTableProps {
   onLeadClick: (lead: Lead) => void;
   onActionMenu?: (lead: Lead, e: React.MouseEvent) => void;
   onDeleteLead?: (id: string) => Promise<void> | void;
+  managers?: Manager[];
 }
 
 export const LeadsTable: React.FC<LeadsTableProps> = ({
@@ -33,6 +37,7 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
   onLeadClick,
   onActionMenu,
   onDeleteLead,
+  managers = [],
 }) => {
   const [openMenuLeadId, setOpenMenuLeadId] = useState<string | null>(null);
   const [leadToDelete, setLeadToDelete] = useState<Lead | null>(null);
@@ -115,6 +120,35 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
     }
   };
 
+  const renderWorkflowBadge = (level: number = 1) => {
+    switch (level) {
+      case 1:
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider bg-amber-50 text-amber-700 border border-amber-200/80 whitespace-nowrap">
+            <span>⚡ L1 Intake</span>
+          </span>
+        );
+      case 2:
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider bg-blue-50 text-blue-700 border border-blue-200/80 whitespace-nowrap">
+            <span>💼 L2 Sales</span>
+          </span>
+        );
+      case 3:
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider bg-purple-50 text-purple-700 border border-purple-200/80 whitespace-nowrap">
+            <span>🛠️ L3 Tech Scoping</span>
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap">
+            <span>L{level}</span>
+          </span>
+        );
+    }
+  };
+
   const renderScoreBars = (score: number) => {
     return (
       <div className="flex items-center gap-2">
@@ -153,6 +187,7 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
             <th className="py-3 px-3 font-semibold">Customer</th>
             <th className="py-3 px-3 font-semibold">Company</th>
             <th className="py-3 px-3 font-semibold">Email</th>
+            <th className="py-3 px-3 font-semibold">Stage</th>
             <th className="py-3 px-3 font-semibold">Status</th>
             <th className="py-3 px-3 font-semibold">
               <div className="flex items-center gap-1">
@@ -227,16 +262,54 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
                   {lead.email}
                 </td>
 
+                {/* Workflow Stage */}
+                <td className="py-3.5 px-3">
+                  {renderWorkflowBadge(lead.workflowLevel || 1)}
+                </td>
+
                 {/* Status Badge */}
                 <td className="py-3.5 px-3">
                   {renderStatusBadge(lead.status)}
                 </td>
 
-                {/* Manager (Assigned Rep) */}
-                <td className="py-3.5 px-3 text-slate-700 font-medium">
-                  <div className="flex items-center gap-1.5">
-                    <span>{lead.manager}</span>
-                  </div>
+                {/* Manager (Assigned Rep - Hover to view metrics) */}
+                <td
+                  className="py-3.5 px-3 text-slate-700 font-medium"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {(() => {
+                    const assignedMgr = managers.find(
+                      (m) =>
+                        m.name.toLowerCase() === lead.manager?.toLowerCase() ||
+                        m.id === lead.managerId
+                    );
+
+                    if (assignedMgr) {
+                      return (
+                        <UserMetricHoverCard manager={assignedMgr} leads={leads}>
+                          <div className="inline-flex items-center gap-1.5 cursor-pointer hover:text-[#ff6937] transition-colors group/mgr">
+                            <img
+                              src={
+                                assignedMgr.avatar ||
+                                `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                                  assignedMgr.name
+                                )}&background=ff6937&color=ffffff&bold=true`
+                              }
+                              alt={assignedMgr.name}
+                              className="w-5 h-5 rounded-full object-cover ring-1 ring-slate-200 group-hover/mgr:ring-[#ff6937] transition-all"
+                            />
+                            <span className="group-hover/mgr:underline text-xs">{lead.manager}</span>
+                          </div>
+                        </UserMetricHoverCard>
+                      );
+                    }
+
+                    return (
+                      <div className="flex items-center gap-1.5">
+                        <span>{lead.manager}</span>
+                      </div>
+                    );
+                  })()}
                 </td>
 
                 {/* Source */}
@@ -315,6 +388,21 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
                         </button>
 
                         <div className="my-1 border-t border-slate-100" />
+
+                        {/* Download BRD Document (for Level 2 and above) */}
+                        {lead.workflowLevel && lead.workflowLevel >= 2 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuLeadId(null);
+                              downloadBRDDocument(lead, 'doc');
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors"
+                          >
+                            <FileDown className="w-3.5 h-3.5 text-blue-600" />
+                            <span>Download BRD (.doc)</span>
+                          </button>
+                        )}
 
                         {/* Delete Lead Option */}
                         <button

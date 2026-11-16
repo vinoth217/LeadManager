@@ -74,6 +74,17 @@ function mapRowToLead(r: any): Lead {
     }
   }
 
+  let levelData = r.level_data;
+  if (typeof levelData === 'string') {
+    try {
+      levelData = JSON.parse(levelData);
+    } catch {
+      levelData = {};
+    }
+  }
+
+  const workflowLevel = Number(r.workflow_level) || 1;
+
   return {
     id: r.id,
     customer: r.customer,
@@ -92,6 +103,10 @@ function mapRowToLead(r: any): Lead {
     isOverdue: Boolean(r.is_overdue),
     scheduledCall: scheduledCall || undefined,
     aiInsights: aiInsights || undefined,
+    workflowLevel: (workflowLevel === 2 ? 2 : workflowLevel === 3 ? 3 : 1),
+    levelData: levelData || {},
+    estimatedBudget: r.estimated_budget || '',
+    timeline: r.timeline || '',
   };
 }
 
@@ -113,6 +128,20 @@ function mapRowToManager(r: any): Manager {
     r.name || 'User'
   )}&background=${r.user_role === 'admin' ? '0f172a' : 'ff6937'}&color=ffffff&bold=true`;
 
+  let roleLevel: 1 | 2 | 3 | undefined = undefined;
+  if (r.role_level !== null && r.role_level !== undefined) {
+    const parsed = Number(r.role_level);
+    if (parsed === 1 || parsed === 2 || parsed === 3) {
+      roleLevel = parsed;
+    }
+  } else if (r.user_role === 'lead_manager') {
+    roleLevel = 1;
+  } else if (r.user_role === 'sales_team') {
+    roleLevel = 2;
+  } else if (r.user_role === 'technical_team') {
+    roleLevel = 3;
+  }
+
   return {
     id: r.id,
     name: r.name,
@@ -122,6 +151,7 @@ function mapRowToManager(r: any): Manager {
     password: r.password || 'Password@123',
     phone: r.phone || '',
     userRole: (r.user_role as UserSystemRole) || 'specialist',
+    roleLevel,
     status: (r.status as UserStatus) || 'Active',
     department: r.department || 'Digital Engineering',
     specialties,
@@ -155,6 +185,7 @@ class PostgresDatabase {
           phone VARCHAR(50),
           role VARCHAR(100) NOT NULL,
           user_role VARCHAR(50) DEFAULT 'specialist',
+          role_level INT DEFAULT 1,
           status VARCHAR(50) DEFAULT 'Active',
           department VARCHAR(100),
           specialties JSONB DEFAULT '[]'::jsonb,
@@ -168,9 +199,10 @@ class PostgresDatabase {
         );
       `);
 
-      // Ensure password column exists and is populated with default password
+      // Ensure password & role_level columns exist
       await this.pool.query(`
         ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS password VARCHAR(255) DEFAULT 'Password@123';
+        ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS role_level INT DEFAULT 1;
         UPDATE portal_users SET password = 'Password@123' WHERE password IS NULL OR password = '';
       `);
 
@@ -194,14 +226,23 @@ class PostgresDatabase {
           is_overdue BOOLEAN DEFAULT FALSE,
           ai_insights JSONB,
           scheduled_call JSONB,
+          workflow_level INT DEFAULT 1,
+          level_data JSONB DEFAULT '{}'::jsonb,
+          estimated_budget VARCHAR(100),
+          timeline VARCHAR(100),
           created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
           updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
         );
       `);
 
-      // Ensure scheduled_call column exists
+      // Ensure columns exist on leads
       await this.pool.query(`
         ALTER TABLE leads ADD COLUMN IF NOT EXISTS scheduled_call JSONB;
+        ALTER TABLE leads ADD COLUMN IF NOT EXISTS workflow_level INT DEFAULT 1;
+        ALTER TABLE leads ADD COLUMN IF NOT EXISTS level_data JSONB DEFAULT '{}'::jsonb;
+        ALTER TABLE leads ADD COLUMN IF NOT EXISTS estimated_budget VARCHAR(100);
+        ALTER TABLE leads ADD COLUMN IF NOT EXISTS timeline VARCHAR(100);
+        UPDATE leads SET workflow_level = 1 WHERE workflow_level IS NULL;
       `);
 
       // 3. Ensure primary Admin exists
@@ -209,7 +250,7 @@ class PostgresDatabase {
       if (parseInt(userCountRes.rows[0].count, 10) === 0) {
         await this.pool.query(`
           INSERT INTO portal_users (
-            id, name, email, phone, role, user_role, status, department, specialties, region, active_leads, max_capacity, avatar, joined_date
+            id, name, email, phone, role, user_role, role_level, status, department, specialties, region, active_leads, max_capacity, avatar, joined_date
           ) VALUES (
             'admin',
             'Admin',
@@ -217,6 +258,7 @@ class PostgresDatabase {
             '+1 (555) 019-2831',
             'Lead Operations Administrator',
             'admin',
+            0,
             'Active',
             'Operations & Enterprise Architecture',
             '["Digital Transformation", "Cloud & Architecture", "AI Solutions", "Product Engineering"]'::jsonb,
@@ -228,6 +270,21 @@ class PostgresDatabase {
           )
         `);
       }
+
+      // 4. Ensure demo specialists exist for Level 1, Level 2, and Level 3
+      await this.pool.query(`
+        UPDATE portal_users SET role_level = 0, user_role = 'admin' WHERE id = 'admin' OR user_role = 'admin';
+        UPDATE portal_users SET role_level = 1, user_role = 'lead_manager', role = 'Lead Operations & Intake Manager' WHERE name ILIKE '%vinoth%';
+        UPDATE portal_users SET role_level = 2, user_role = 'sales_team', role = 'Enterprise Web & Digital Sales Lead' WHERE name ILIKE '%ravi%';
+        UPDATE portal_users SET role_level = 3, user_role = 'technical_team', role = 'Principal QA & Technical Architect' WHERE name ILIKE '%suresh%';
+
+        INSERT INTO portal_users (id, name, email, password, phone, role, user_role, role_level, status, department, specialties, region, active_leads, max_capacity, avatar, joined_date)
+        VALUES
+        ('usr-michael-sales', 'Michael Chang', 'michael.sales@impigertech.com', 'Password@123', '+1 (555) 234-8901', 'Cloud & Infrastructure Sales Lead', 'sales_team', 2, 'Active', 'Enterprise Sales', '["Cloud Solutions", "AWS", "Azure", "DevOps", "Enterprise Infrastructure"]'::jsonb, 'North America', 1, 10, 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=128&h=128&fit=crop&crop=face', 'Feb 2024'),
+        ('usr-elena-sales', 'Elena Rostova', 'elena.sales@impigertech.com', 'Password@123', '+1 (555) 345-6789', 'AI & GenAI Solutions Sales Specialist', 'sales_team', 2, 'Active', 'Strategic Accounts', '["AI & GenAI", "LLMs & RAG", "Data Analytics", "Machine Learning"]'::jsonb, 'Europe', 2, 10, 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=128&h=128&fit=crop&crop=face', 'Mar 2024'),
+        ('usr-alex-tech', 'Alex Rivera', 'alex.tech@impigertech.com', 'Password@123', '+1 (555) 456-7890', 'Principal Cloud & AI Architect', 'technical_team', 3, 'Active', 'Architecture & Engineering', '["Cloud & Architecture", "AI Solutions", "Microservices", "System Design"]'::jsonb, 'North America', 1, 10, 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=128&h=128&fit=crop&crop=face', 'Jan 2024')
+        ON CONFLICT (email) DO UPDATE SET role_level = EXCLUDED.role_level, user_role = EXCLUDED.user_role;
+      `);
 
       global.__pgTablesInitialized = true;
     } catch (err) {
@@ -262,10 +319,11 @@ class PostgresDatabase {
   async addLead(lead: Lead): Promise<Lead> {
     await this.ensureTables();
     try {
+      const workflowLevel = lead.workflowLevel || 1;
       await this.pool.query(
         `INSERT INTO leads (
-          id, customer, company, email, phone, status, manager, manager_id, source, score, created, focus_area, message, is_favourite, is_overdue, ai_insights, scheduled_call
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+          id, customer, company, email, phone, status, manager, manager_id, source, score, created, focus_area, message, is_favourite, is_overdue, ai_insights, scheduled_call, workflow_level, level_data, estimated_budget, timeline
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
         ON CONFLICT (id) DO UPDATE SET
           customer = EXCLUDED.customer,
           company = EXCLUDED.company,
@@ -273,6 +331,10 @@ class PostgresDatabase {
           manager = EXCLUDED.manager,
           score = EXCLUDED.score,
           scheduled_call = EXCLUDED.scheduled_call,
+          workflow_level = EXCLUDED.workflow_level,
+          level_data = EXCLUDED.level_data,
+          estimated_budget = EXCLUDED.estimated_budget,
+          timeline = EXCLUDED.timeline,
           updated_at = CURRENT_TIMESTAMP`,
         [
           lead.id,
@@ -292,6 +354,10 @@ class PostgresDatabase {
           lead.isOverdue || false,
           JSON.stringify(lead.aiInsights || null),
           JSON.stringify(lead.scheduledCall || null),
+          workflowLevel,
+          JSON.stringify(lead.levelData || {}),
+          lead.estimatedBudget || '',
+          lead.timeline || '',
         ]
       );
 
@@ -332,8 +398,12 @@ class PostgresDatabase {
           is_overdue = $12,
           ai_insights = $13,
           scheduled_call = $14,
+          workflow_level = $15,
+          level_data = $16,
+          estimated_budget = $17,
+          timeline = $18,
           updated_at = CURRENT_TIMESTAMP
-        WHERE id = $15`,
+        WHERE id = $19`,
         [
           updated.customer,
           updated.company,
@@ -349,6 +419,10 @@ class PostgresDatabase {
           updated.isOverdue || false,
           JSON.stringify(updated.aiInsights || null),
           JSON.stringify(updated.scheduledCall || null),
+          updated.workflowLevel || 1,
+          JSON.stringify(updated.levelData || {}),
+          updated.estimatedBudget || '',
+          updated.timeline || '',
           id,
         ]
       );
@@ -420,10 +494,11 @@ class PostgresDatabase {
   async addManager(manager: Manager): Promise<Manager> {
     await this.ensureTables();
     try {
+      const roleLevel = manager.roleLevel || (manager.userRole === 'admin' ? 0 : 1);
       await this.pool.query(
         `INSERT INTO portal_users (
-          id, name, email, password, phone, role, user_role, status, department, specialties, region, active_leads, max_capacity, avatar, joined_date
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+          id, name, email, password, phone, role, user_role, role_level, status, department, specialties, region, active_leads, max_capacity, avatar, joined_date
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
         [
           manager.id,
           manager.name,
@@ -432,6 +507,7 @@ class PostgresDatabase {
           manager.phone || '',
           manager.role,
           manager.userRole || 'specialist',
+          roleLevel,
           manager.status || 'Active',
           manager.department || 'Digital Engineering',
           JSON.stringify(manager.specialties || []),
@@ -461,6 +537,10 @@ class PostgresDatabase {
       const current = mapRowToManager(res.rows[0]);
       const updated: Manager = { ...current, ...updates };
 
+      const roleLevel = updated.roleLevel !== undefined
+        ? updated.roleLevel
+        : (updated.userRole === 'admin' ? 0 : 1);
+
       await this.pool.query(
         `UPDATE portal_users SET
           name = $1,
@@ -469,14 +549,15 @@ class PostgresDatabase {
           phone = $4,
           role = $5,
           user_role = $6,
-          status = $7,
-          department = $8,
-          specialties = $9,
-          region = $10,
-          max_capacity = $11,
-          avatar = $12,
+          role_level = $7,
+          status = $8,
+          department = $9,
+          specialties = $10,
+          region = $11,
+          max_capacity = $12,
+          avatar = $13,
           updated_at = CURRENT_TIMESTAMP
-        WHERE id = $13`,
+        WHERE id = $14`,
         [
           updated.name,
           updated.email,
@@ -484,6 +565,7 @@ class PostgresDatabase {
           updated.phone || '',
           updated.role,
           updated.userRole,
+          roleLevel,
           updated.status,
           updated.department,
           JSON.stringify(updated.specialties),

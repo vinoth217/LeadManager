@@ -337,7 +337,7 @@
       font-weight: bold;
     }
 
-    .ilw-input, .ilw-textarea {
+    .ilw-input, .ilw-textarea, .ilw-select {
       width: 100%;
       padding: 8.5px 12px;
       font-size: 13px;
@@ -354,7 +354,7 @@
       font-weight: 400;
     }
 
-    .ilw-input:focus, .ilw-textarea:focus {
+    .ilw-input:focus, .ilw-textarea:focus, .ilw-select:focus {
       background: #ffffff;
       border-color: ${config.primaryColor};
       box-shadow: 0 0 0 3px rgba(108, 71, 255, 0.12);
@@ -676,6 +676,29 @@
             </div>
           </div>
 
+          <!-- Row 4b: Client budget & Expected timeline -->
+          <div class="ilw-row">
+            <div class="ilw-field">
+              <label class="ilw-label" for="ilw-field-budget">Client budget</label>
+              <select name="budget" id="ilw-field-budget" class="ilw-select">
+                <option value="<$25,000">&lt; $25,000</option>
+                <option value="$25,000 - $50,000" selected>$25,000 - $50,000</option>
+                <option value="$50,000 - $100,000">$50,000 - $100,000</option>
+                <option value="$100,000 - $250,000">$100,000 - $250,000</option>
+                <option value="$250,000+">$250,000+</option>
+              </select>
+            </div>
+            <div class="ilw-field">
+              <label class="ilw-label" for="ilw-field-timeline">Expected timeline</label>
+              <select name="timeline" id="ilw-field-timeline" class="ilw-select">
+                <option value="Immediate (< 30 Days)" selected>Immediate (&lt; 30 Days)</option>
+                <option value="1 - 3 Months">1 - 3 Months</option>
+                <option value="3 - 6 Months">3 - 6 Months</option>
+                <option value="Flexible / Planning">Flexible / Planning</option>
+              </select>
+            </div>
+          </div>
+
           <!-- Row 5: Message -->
           <div class="ilw-field">
             <label class="ilw-label" for="ilw-field-message">
@@ -816,6 +839,8 @@
     const email = (root.getElementById('ilw-field-email').value || '').trim();
     const countryCode = root.getElementById('ilw-field-country').value || '+91';
     const phoneNum = (root.getElementById('ilw-field-phone').value || '').trim();
+    const budget = (root.getElementById('ilw-field-budget') ? root.getElementById('ilw-field-budget').value : '$25,000 - $50,000');
+    const timeline = (root.getElementById('ilw-field-timeline') ? root.getElementById('ilw-field-timeline').value : 'Immediate (< 30 Days)');
     const message = (root.getElementById('ilw-field-message').value || '').trim();
 
     if (!firstName || !lastName || !company || !email || !phoneNum) {
@@ -849,6 +874,8 @@
           company: company,
           email: email,
           phone: fullPhone,
+          estimatedBudget: budget,
+          timeline: timeline,
           message: message || 'Inquiry submitted via chat widget',
           source: 'Website',
           focusArea: 'Cloud & Digital Transformation',
@@ -862,6 +889,15 @@
       }
 
       // Success
+      try {
+        localStorage.setItem('lead_portal_last_created', Date.now().toString());
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('lead_manager_channel');
+          ch.postMessage({ type: 'LEAD_CREATED', lead: data.lead });
+          ch.close();
+        }
+      } catch (e) {}
+
       formContainer.style.display = 'none';
       successContainer.style.display = 'flex';
       successName.textContent = `Thank you, ${firstName}!`;

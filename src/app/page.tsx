@@ -109,6 +109,7 @@ export default function App() {
   // Leads View UI States
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [currentFilterTab, setCurrentFilterTab] = useState<string>('All');
+  const [workflowLevelFilter, setWorkflowLevelFilter] = useState<'all' | '1' | '2' | '3'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
@@ -117,15 +118,36 @@ export default function App() {
   const [isManagersModalOpen, setIsManagersModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ text: string; type?: 'info' | 'success' } | null>(null);
 
+  // Switch user tester callback
+  const handleSwitchUser = useCallback((user: Manager) => {
+    setCurrentUser(user);
+    setCurrentUserRole(user.userRole || 'admin');
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('lead_portal_auth_user', JSON.stringify(user));
+      sessionStorage.setItem('lead_portal_auth_user', JSON.stringify(user));
+    }
+    setToastMessage({
+      text: `Switched active role to ${user.name} (${user.userRole === 'admin' ? 'Super Admin' : `Level ${user.roleLevel || 1}`})`,
+      type: 'info',
+    });
+    setTimeout(() => setToastMessage(null), 3500);
+  }, []);
+
   // Fetch leads from API (user-scoped for specialists/members)
   const fetchLeads = useCallback(async () => {
     try {
       const params = new URLSearchParams();
       if (currentFilterTab) params.set('status', currentFilterTab);
       if (searchQuery) params.set('q', searchQuery);
+      if (workflowLevelFilter && workflowLevelFilter !== 'all') {
+        params.set('level', workflowLevelFilter);
+      }
       if (currentUser?.name) {
         params.set('user', currentUser.name);
         params.set('role', currentUser.userRole || 'specialist');
+        if (currentUser.roleLevel !== undefined && currentUser.roleLevel !== null) {
+          params.set('roleLevel', String(currentUser.roleLevel));
+        }
       }
 
       const res = await fetch(`/api/leads?${params.toString()}`);
@@ -144,7 +166,7 @@ export default function App() {
     } catch (err) {
       console.warn('Error fetching leads:', err);
     }
-  }, [currentFilterTab, searchQuery, currentUser?.name, currentUser?.userRole]);
+  }, [currentFilterTab, searchQuery, workflowLevelFilter, currentUser?.name, currentUser?.userRole, currentUser?.roleLevel]);
 
   useEffect(() => {
     if (isMounted && currentUser) {
@@ -152,19 +174,36 @@ export default function App() {
     }
   }, [fetchLeads, isMounted, currentUser]);
 
-  // Real-time polling & auto-sync: keep leads and notifications updated dynamically
+  // Real-time event-driven sync: listen for lead creation/updates without aggressive polling
   useEffect(() => {
     if (!isMounted || !currentUser) return;
-    const interval = setInterval(() => {
-      fetchLeads();
-    }, 5000);
 
-    const onFocus = () => fetchLeads();
-    window.addEventListener('focus', onFocus);
+    // 1. Cross-tab storage event
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'lead_portal_last_created') {
+        fetchLeads();
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+
+    // 2. Cross-tab BroadcastChannel for real-time instant notification
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('lead_manager_channel');
+        channel.onmessage = (event) => {
+          if (event.data?.type === 'LEAD_CREATED' || event.data?.type === 'LEAD_UPDATED') {
+            fetchLeads();
+          }
+        };
+      }
+    } catch {}
 
     return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('storage', handleStorage);
+      if (channel) {
+        channel.close();
+      }
     };
   }, [fetchLeads, isMounted, currentUser]);
 
@@ -289,7 +328,12 @@ export default function App() {
       if (activeLead && activeLead.id === id) {
         setActiveLead({ ...activeLead, status: newStatus });
       }
-      fetchLeads();
+      setToastMessage({
+        text: `Lead status updated to "${newStatus}"`,
+        type: 'success',
+      });
+      setTimeout(() => setToastMessage(null), 3500);
+      await fetchLeads();
     } catch {
       setLeads((prev) =>
         prev.map((l) => (l.id === id ? { ...l, status: newStatus } : l))
@@ -316,7 +360,12 @@ export default function App() {
       if (activeLead && activeLead.id === id) {
         setActiveLead({ ...activeLead, manager: managerName });
       }
-      fetchLeads();
+      setToastMessage({
+        text: `Lead reassigned to ${managerName}`,
+        type: 'success',
+      });
+      setTimeout(() => setToastMessage(null), 3500);
+      await fetchLeads();
     } catch {
       setLeads((prev) =>
         prev.map((l) => (l.id === id ? { ...l, manager: managerName } : l))
@@ -457,6 +506,7 @@ export default function App() {
           activeView={activeTab}
           currentUser={currentUser}
           onLogout={handleLogout}
+          onSwitchUser={handleSwitchUser}
         />
 
         {/* Dynamic View: Dashboard | Users (Admin only) | Leads (Pipeline) */}
@@ -471,6 +521,7 @@ export default function App() {
             <UsersView
               managers={managers}
               onRefreshManagers={fetchLeads}
+              leads={leads}
             />
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center p-12 text-center">
@@ -518,6 +569,8 @@ export default function App() {
               viewMode={viewMode}
               onViewModeChange={(mode) => setViewMode(mode)}
               onExport={handleExport}
+              workflowLevelFilter={workflowLevelFilter}
+              onWorkflowLevelChange={(lvl) => setWorkflowLevelFilter(lvl)}
             />
 
             {/* Main Data Table */}
@@ -529,6 +582,7 @@ export default function App() {
                 onSelectAll={handleSelectAll}
                 onLeadClick={(lead) => setActiveLead(lead)}
                 onDeleteLead={handleDeleteLead}
+                managers={managers}
               />
             </div>
 
@@ -549,11 +603,16 @@ export default function App() {
       <LeadDetailModal
         lead={activeLead}
         managers={managers}
+        currentUser={currentUser}
         onClose={() => setActiveLead(null)}
         onUpdateStatus={handleUpdateLeadStatus}
         onReassign={handleReassignLead}
         onAIRetriage={handleAIRetriage}
         onScheduleCall={handleScheduleCall}
+        onLeadUpdated={(updated) => {
+          setActiveLead(updated);
+          fetchLeads();
+        }}
       />
 
       <ManagersModal
