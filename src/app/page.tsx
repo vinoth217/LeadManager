@@ -13,7 +13,8 @@ import { LeadDetailModal } from '@/components/LeadDetailModal';
 import { ManagersModal } from '@/components/ManagersModal';
 import { UsersView } from '@/components/UsersView';
 import { LoginView } from '@/components/LoginView';
-import { ShieldAlert, Sparkles, CheckCircle2, X } from 'lucide-react';
+import { LiveCallHub } from '@/components/LiveCallHub';
+import { ShieldAlert, Sparkles, CheckCircle2, X, PhoneCall } from 'lucide-react';
 import { Lead, LeadStats, Manager, UserSystemRole, ScheduledCall } from '@/types';
 import { INITIAL_MANAGERS } from '@/lib/constants';
 
@@ -22,6 +23,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'leads' | 'users'>('dashboard');
   const [currentUser, setCurrentUser] = useState<Manager | null>(null);
   const [currentUserRole, setCurrentUserRole] = useState<UserSystemRole>('admin');
+  const [isGlobalDialerOpen, setIsGlobalDialerOpen] = useState<boolean>(false);
 
   // Load persisted authentication state and URL params on client mount (prevents SSR hydration mismatch)
   useEffect(() => {
@@ -621,9 +623,32 @@ export default function App() {
         managers={managers}
       />
 
+      {/* Global Floating In-App Web Dialer Button */}
+      <button
+        type="button"
+        onClick={() => setIsGlobalDialerOpen(true)}
+        className="fixed bottom-6 right-6 z-40 flex items-center gap-2.5 px-4 py-2.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-800 text-white rounded-full shadow-xl hover:shadow-2xl transition-all duration-200 active:scale-95 group font-semibold text-xs cursor-pointer border border-emerald-400/40"
+        title="Open In-App Web Dialer Softphone"
+      >
+        <span className="relative flex h-2.5 w-2.5">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-200 opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-100"></span>
+        </span>
+        <PhoneCall className="w-4 h-4 group-hover:scale-110 transition-transform text-white" />
+        <span>Live Web Dialer</span>
+      </button>
+
+      {/* Global In-App Web Dialer Hub */}
+      <LiveCallHub
+        isOpen={isGlobalDialerOpen}
+        onClose={() => setIsGlobalDialerOpen(false)}
+        lead={activeLead || (leads.length > 0 ? leads[0] : null)}
+        onCallLogged={() => fetchLeads()}
+      />
+
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 max-w-md bg-slate-900 text-white rounded-xl shadow-2xl p-4 border border-slate-700/80 animate-in slide-in-from-bottom-3 duration-200 flex items-start gap-3">
+        <div className="fixed bottom-20 right-6 z-50 max-w-md bg-slate-900 text-white rounded-xl shadow-2xl p-4 border border-slate-700/80 animate-in slide-in-from-bottom-3 duration-200 flex items-start gap-3">
           <div className="w-8 h-8 rounded-lg bg-orange-500/20 text-orange-400 flex items-center justify-center shrink-0 mt-0.5">
             <Sparkles className="w-4 h-4" />
           </div>

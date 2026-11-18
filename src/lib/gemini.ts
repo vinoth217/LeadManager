@@ -178,16 +178,16 @@ function fallbackLeadQualityEvaluation(data: {
   const discStr = (data.callDiscussion || data.message || '').trim();
   const compStr = (data.company || '').trim();
 
-  // 1. Budget Score (1 - 10)
+  // 1. Budget Score (1 - 10) (Supports INR Lakhs / Crores & Global tiers)
   let budgetScore = 4.0;
-  if (budgetStr.includes('250') || budgetStr.includes('100,000') || budgetStr.includes('150') || budgetStr.includes('enterprise')) {
+  if (budgetStr.includes('cr') || budgetStr.includes('crore') || budgetStr.includes('1 cr') || budgetStr.includes('250') || budgetStr.includes('100,000') || budgetStr.includes('enterprise')) {
     budgetScore = 9.5;
-  } else if (budgetStr.includes('50,000') || budgetStr.includes('75') || budgetStr.includes('growth')) {
+  } else if (budgetStr.includes('50l') || budgetStr.includes('50 lakh') || budgetStr.includes('75') || budgetStr.includes('80') || budgetStr.includes('50,000') || budgetStr.includes('growth')) {
     budgetScore = 8.8;
-  } else if (budgetStr.includes('25,000') || budgetStr.includes('35')) {
-    budgetScore = 7.8;
-  } else if (budgetStr.includes('10,000') || budgetStr.includes('mvp') || budgetStr.includes('small')) {
-    budgetScore = 6.8;
+  } else if (budgetStr.includes('25l') || budgetStr.includes('25 lakh') || budgetStr.includes('15l') || budgetStr.includes('35') || budgetStr.includes('25,000')) {
+    budgetScore = 8.0;
+  } else if (budgetStr.includes('10l') || budgetStr.includes('10 lakh') || budgetStr.includes('5l') || budgetStr.includes('5 lakh') || budgetStr.includes('small') || budgetStr.includes('mvp')) {
+    budgetScore = 7.0;
   } else if (budgetStr.length > 0) {
     budgetScore = 7.0;
   }
@@ -297,7 +297,7 @@ ${transcript}
 
 Task:
 Extract and format the required fields:
-1. "budget": Standardized budget string. Match one of the standard budget tiers if possible ("<$25k", "$25k-$50k", "$50k-$100k", "$100k-$250k", "$250k+") or provide the exact dollar range discussed (e.g. "$60,000 - $80,000").
+1. "budget": Standardized budget string in Indian Rupee format. Match one of the standard Indian budget tiers if possible ("< ₹10 Lakhs", "₹10L - ₹25L", "₹25L - ₹50L", "₹50L - ₹1 Cr", "₹1 Cr+") or provide the exact INR range discussed (e.g. "₹25 Lakhs - ₹40 Lakhs" or "₹1.5 Crore").
 2. "company": Verified company name mentioned in the call. If not explicitly named, use existing company context or infer corporate entity.
 3. "timeline": Expected timeline. Match standard tiers if possible ("Immediate (< 30 Days)", "1 - 3 Months", "3 - 6 Months", "Flexible") or describe target milestone (e.g. "Q2 Launch / 60 Days").
 4. "callDiscussion": Formatted, professional summary of the discovery call notes including:
@@ -311,7 +311,7 @@ Extract and format the required fields:
 
 Respond ONLY with valid, raw JSON matching this structure:
 {
-  "budget": "$50k-$100k",
+  "budget": "₹25L - ₹50L",
   "company": "Acme Global",
   "timeline": "Immediate (< 30 Days)",
   "callDiscussion": "Discovery call conducted with client. Currently facing scalability bottlenecks on legacy systems. Seeking cloud modernization to AWS...",
@@ -387,18 +387,18 @@ function fallbackTranscriptExtraction(
 ): TranscriptExtractionResult {
   const lower = transcript.toLowerCase();
 
-  // 1. Extract Budget
-  let budget = '$25k-$50k';
-  if (lower.includes('$250k') || lower.includes('250,000') || lower.includes('250k+') || lower.includes('$300k') || lower.includes('half million')) {
-    budget = '$250k+';
-  } else if (lower.includes('$100k') || lower.includes('100,000') || lower.includes('150k') || lower.includes('200k') || lower.includes('$150,000') || lower.includes('$120k')) {
-    budget = '$100k-$250k';
-  } else if (lower.includes('$50k') || lower.includes('50,000') || lower.includes('60k') || lower.includes('70k') || lower.includes('75k') || lower.includes('80k') || lower.includes('90k')) {
-    budget = '$50k-$100k';
-  } else if (lower.includes('$25k') || lower.includes('25,000') || lower.includes('30k') || lower.includes('35k') || lower.includes('40k') || lower.includes('45k')) {
-    budget = '$25k-$50k';
-  } else if (lower.includes('<$25k') || lower.includes('15k') || lower.includes('10k') || lower.includes('20k')) {
-    budget = '<$25k';
+  // 1. Extract Budget (Supports Indian Rupee Lakhs/Crores as well as USD)
+  let budget = '₹25L - ₹50L';
+  if (lower.includes('cr') || lower.includes('crore') || lower.includes('1 cr') || lower.includes('$250k') || lower.includes('250,000') || lower.includes('250k+')) {
+    budget = '₹1 Cr+';
+  } else if (lower.includes('50l') || lower.includes('50 lakh') || lower.includes('75l') || lower.includes('80l') || lower.includes('90l') || lower.includes('$100k') || lower.includes('$75k')) {
+    budget = '₹50L - ₹1 Cr';
+  } else if (lower.includes('25l') || lower.includes('25 lakh') || lower.includes('35l') || lower.includes('40l') || lower.includes('$50k') || lower.includes('$40k')) {
+    budget = '₹25L - ₹50L';
+  } else if (lower.includes('10l') || lower.includes('10 lakh') || lower.includes('15l') || lower.includes('20l') || lower.includes('$25k')) {
+    budget = '₹10L - ₹25L';
+  } else if (lower.includes('< 10') || lower.includes('5l') || lower.includes('5 lakh') || lower.includes('<$25k')) {
+    budget = '< ₹10 Lakhs';
   }
 
   // 2. Extract Timeline

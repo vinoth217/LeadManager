@@ -17,6 +17,7 @@ import {
 import { Lead, LeadStatus, Manager } from '@/types';
 import { UserMetricHoverCard } from '@/components/UserMetricHoverCard';
 import { downloadBRDDocument } from '@/lib/brdGenerator';
+import { LiveCallHub } from '@/components/LiveCallHub';
 
 interface LeadsTableProps {
   leads: Lead[];
@@ -42,6 +43,7 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
   const [openMenuLeadId, setOpenMenuLeadId] = useState<string | null>(null);
   const [leadToDelete, setLeadToDelete] = useState<Lead | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [dialerLead, setDialerLead] = useState<Lead | null>(null);
 
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
@@ -330,10 +332,22 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
                 {/* Actions with Popover Dropdown */}
                 <td className="py-3.5 px-6 text-right relative">
                   <div
-                    className="relative inline-block text-left"
+                    className="relative inline-flex items-center gap-1 text-left"
                     ref={isMenuOpen ? menuContainerRef : null}
                     onClick={(e) => e.stopPropagation()}
                   >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDialerLead(lead);
+                      }}
+                      className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                      title={`Call ${lead.customer} with In-App Web Dialer`}
+                    >
+                      <PhoneCall className="w-3.5 h-3.5" />
+                    </button>
+
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -360,6 +374,19 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
                             Lead Actions
                           </span>
                         </div>
+
+                        {/* Live Call Option */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuLeadId(null);
+                            setDialerLead(lead);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
+                        >
+                          <PhoneCall className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>📞 Live Call Client</span>
+                        </button>
 
                         {/* View Details Option */}
                         <button
@@ -485,6 +512,15 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* In-App Live Dialer Softphone Hub */}
+      {dialerLead && (
+        <LiveCallHub
+          isOpen={Boolean(dialerLead)}
+          onClose={() => setDialerLead(null)}
+          lead={dialerLead}
+        />
       )}
     </div>
   );

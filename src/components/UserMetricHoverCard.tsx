@@ -170,9 +170,9 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
     const screenPadding = 12;
     const cardWidth = 320;
     
-    // Read measured height if already rendered, or use safe default
+    // Read measured height if already rendered, or use safe full height default (460px)
     const cardEl = hoverCardRef.current;
-    const measuredHeight = cardEl ? cardEl.offsetHeight : 340;
+    const measuredHeight = cardEl ? Math.max(cardEl.offsetHeight, 420) : 460;
 
     const spaceBelow = window.innerHeight - triggerRect.bottom;
     const spaceAbove = triggerRect.top;
@@ -183,8 +183,10 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
     } else if (align === 'bottom') {
       placement = 'bottom';
     } else {
-      // Auto: if not enough space below, and there is more space above, open above
+      // Auto: if not enough space below for the full card, flip to top if there's more room above
       if (spaceBelow < measuredHeight + screenPadding && spaceAbove > spaceBelow) {
+        placement = 'top';
+      } else if (spaceBelow < 300 && spaceAbove > 300) {
         placement = 'top';
       } else {
         placement = 'bottom';
@@ -200,7 +202,7 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
     // 1. Ensure the bottom of the card NEVER overflows window.innerHeight
     const maxAllowedTop = window.innerHeight - measuredHeight - screenPadding;
     if (top > maxAllowedTop) {
-      top = maxAllowedTop;
+      top = Math.max(screenPadding, maxAllowedTop);
     }
     // 2. Ensure the top of the card NEVER goes above the screen
     if (top < screenPadding) {
@@ -287,9 +289,10 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
               position: 'fixed',
               top: `${coords.top}px`,
               left: `${coords.left}px`,
+              maxHeight: `calc(100vh - ${Math.max(coords.top, 12) + 16}px)`,
               zIndex: 99999,
             }}
-            className="w-[320px] max-h-[calc(100vh-24px)] flex flex-col bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150 transition-all font-sans select-none"
+            className="w-[320px] flex flex-col bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150 transition-all font-sans select-none"
           >
             {/* Top Accent Gradient Line */}
             <div
@@ -388,7 +391,7 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
             </div>
 
             {/* Scrollable Metrics Content Area */}
-            <div className="p-3 space-y-2.5 overflow-y-auto">
+            <div className="p-3 space-y-2.5 overflow-y-auto flex-1 min-h-0">
               {/* PRIMARY METRIC HERO (Different by Level) */}
               {metrics.isL1 || metrics.isAdmin ? (
                 <div className="p-2.5 bg-gradient-to-br from-amber-50/70 to-orange-50/50 rounded-xl border border-amber-200/80">
@@ -417,7 +420,7 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
                   <div className="grid grid-cols-2 gap-1 mt-2 pt-1.5 border-t border-amber-200/60 text-[9px]">
                     <div className="flex items-center justify-between text-slate-600 bg-white/70 px-1.5 py-0.5 rounded border border-amber-100">
                       <span className="flex items-center gap-0.5">
-                        <DollarSign className="w-2 h-2 text-emerald-600" /> Budget
+                        <span className="font-bold text-[9px] text-emerald-700">₹</span> Budget
                       </span>
                       <strong className="text-slate-800">{metrics.budgetScore}</strong>
                     </div>

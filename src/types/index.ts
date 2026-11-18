@@ -35,9 +35,11 @@ export interface Manager {
 export interface ScheduledCall {
   date: string;
   time: string;
-  type?: 'Phone' | 'Google Meet' | 'Zoom' | 'Teams';
+  type?: 'Phone' | 'Google Meet' | 'Zoom' | 'Teams' | 'Web Dialer';
   notes?: string;
   status?: 'Scheduled' | 'Completed' | 'Cancelled';
+  duration?: string; // e.g. "04:22"
+  callMode?: 'Web Audio Call' | 'Phone (tel:)' | 'Microsoft Teams' | 'Instant Web Meeting';
   updatedAt?: string;
 }
 

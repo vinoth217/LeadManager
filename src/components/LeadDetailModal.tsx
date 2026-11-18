@@ -44,6 +44,7 @@ import {
 import { Lead, Manager, ScheduledCall, WorkflowLevel } from '@/types';
 import { UserMetricHoverCard } from '@/components/UserMetricHoverCard';
 import { downloadBRDDocument } from '@/lib/brdGenerator';
+import { LiveCallHub } from '@/components/LiveCallHub';
 
 interface LeadDetailModalProps {
   lead: Lead | null;
@@ -224,6 +225,11 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
   const [isSavingCall, setIsSavingCall] = useState(false);
   const [callSaveSuccess, setCallSaveSuccess] = useState(false);
   const [isDownloadingBRD, setIsDownloadingBRD] = useState(false);
+  const [isDialerOpen, setIsDialerOpen] = useState(false);
+  const [isSavingClientInfo, setIsSavingClientInfo] = useState(false);
+  const [clientInfoSaveSuccess, setClientInfoSaveSuccess] = useState(false);
+  const [isSavingDiscovery, setIsSavingDiscovery] = useState(false);
+  const [discoverySaveSuccess, setDiscoverySaveSuccess] = useState(false);
 
   // AI Call Transcript Auto-Filler State
   const [isAutoFillerOpen, setIsAutoFillerOpen] = useState(false);
@@ -722,74 +728,158 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
     );
   };
 
-  // Done button commits any staged status / manager changes
+  /**
+   * Dedicated provision to save Client Basic Information:
+   * Customer Name, Company, Email, Mobile Number, Domain/Focus Area, Inquiry Message
+   */
+  const handleSaveClientInfo = async () => {
+    if (!lead) return;
+    setIsSavingClientInfo(true);
+    try {
+      const res = await fetch(`/api/leads/${lead.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer: customerName,
+          company: companyName,
+          email: emailVal,
+          phone: phoneVal,
+          focusArea: focusAreaVal,
+          message: messageVal,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.lead && onLeadUpdated) {
+          onLeadUpdated(data.lead);
+        }
+        setClientInfoSaveSuccess(true);
+        setTimeout(() => setClientInfoSaveSuccess(false), 3000);
+      }
+    } catch (err) {
+      console.error('Failed to save client information:', err);
+    } finally {
+      setIsSavingClientInfo(false);
+    }
+  };
+
+  /**
+   * Dedicated provision to save Initial Client Call Intake & Discovery:
+   * Budget, Verified Company, Expected Timeline, Detailed Call Discussion, Notes, Checklist
+   */
+  const handleSaveDiscoveryIntake = async () => {
+    if (!lead) return;
+    setIsSavingDiscovery(true);
+    try {
+      const updatedLevelData = {
+        ...(lead.levelData || {}),
+        level1Notes,
+        level1CallDiscussion: callDiscussionVal,
+        level1Verified: checkIdVerified && checkContactVerified && checkScopeDocumented,
+        level1Rating: qualityRatingVal,
+        level2ConversionProbability: conversionProbVal,
+        level2ConversionRatio: conversionRatioVal,
+      };
+
+      const res = await fetch(`/api/leads/${lead.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          company: companyName,
+          estimatedBudget: budgetVal,
+          timeline: timelineVal,
+          levelData: updatedLevelData,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.lead && onLeadUpdated) {
+          onLeadUpdated(data.lead);
+        }
+        setDiscoverySaveSuccess(true);
+        setTimeout(() => setDiscoverySaveSuccess(false), 3000);
+      }
+    } catch (err) {
+      console.error('Failed to save discovery intake:', err);
+    } finally {
+      setIsSavingDiscovery(false);
+    }
+  };
+
+  /**
+   * Save all modified fields across all sections without closing the modal
+   */
+  const handleSaveAll = async () => {
+    if (!lead) return;
+    setIsSavingDone(true);
+    try {
+      const updatedLevelData = {
+        ...(lead.levelData || {}),
+        level1Notes,
+        level1CallDiscussion: callDiscussionVal,
+        level1Verified: checkIdVerified && checkContactVerified && checkScopeDocumented,
+        level1Rating: qualityRatingVal,
+        level2ConversionProbability: conversionProbVal,
+        level2ConversionRatio: conversionRatioVal,
+      };
+
+      const res = await fetch(`/api/leads/${lead.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customer: customerName,
+          company: companyName,
+          email: emailVal,
+          phone: phoneVal,
+          focusArea: focusAreaVal,
+          message: messageVal,
+          estimatedBudget: budgetVal,
+          timeline: timelineVal,
+          levelData: updatedLevelData,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.lead && onLeadUpdated) {
+          onLeadUpdated(data.lead);
+        }
+      }
+
+      if (currentStatus !== lead.status) {
+        await onUpdateStatus(lead.id, currentStatus);
+      }
+      if (currentManager && currentManager !== lead.manager) {
+        await onReassign(lead.id, currentManager);
+      }
+      if (isEditingCall && callDate && callTime) {
+        await handleSaveCall();
+      }
+
+      setClientInfoSaveSuccess(true);
+      setDiscoverySaveSuccess(true);
+      setTimeout(() => {
+        setClientInfoSaveSuccess(false);
+        setDiscoverySaveSuccess(false);
+      }, 3000);
+    } catch (err) {
+      console.error('Failed to save all lead details:', err);
+    } finally {
+      setIsSavingDone(false);
+    }
+  };
+
+  // Done button commits any staged status / manager / client changes and closes modal
   const handleDone = async () => {
     if (!lead) {
       onClose();
       return;
     }
 
-    setIsSavingDone(true);
-    try {
-      // 1. Update basic info if changed
-      const basicInfoChanged =
-        customerName !== lead.customer ||
-        companyName !== lead.company ||
-        emailVal !== lead.email ||
-        phoneVal !== lead.phone ||
-        focusAreaVal !== lead.focusArea ||
-        budgetVal !== lead.estimatedBudget ||
-        timelineVal !== lead.timeline ||
-        messageVal !== lead.message ||
-        callDiscussionVal !== (lead.levelData?.level1CallDiscussion || '') ||
-        level1Notes !== (lead.levelData?.level1Notes || '');
-
-      if (basicInfoChanged) {
-        await fetch(`/api/leads/${lead.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            customer: customerName,
-            company: companyName,
-            email: emailVal,
-            phone: phoneVal,
-            focusArea: focusAreaVal,
-            message: messageVal,
-            estimatedBudget: budgetVal,
-            timeline: timelineVal,
-            levelData: {
-              ...(lead.levelData || {}),
-              level1Notes,
-              level1CallDiscussion: callDiscussionVal,
-              level1Rating: qualityRatingVal,
-              level2ConversionProbability: conversionProbVal,
-              level2ConversionRatio: conversionRatioVal,
-            },
-          }),
-        });
-      }
-
-      // 2. Update status if changed
-      if (currentStatus !== lead.status) {
-        await onUpdateStatus(lead.id, currentStatus);
-      }
-
-      // 3. Update assigned manager if changed
-      if (currentManager && currentManager !== lead.manager) {
-        await onReassign(lead.id, currentManager);
-      }
-
-      // 4. Auto-save scheduled call if in edit mode
-      if (isEditingCall && callDate && callTime) {
-        await handleSaveCall();
-      }
-
-      onClose();
-    } catch (err) {
-      console.error('Failed to update lead on Done:', err);
-    } finally {
-      setIsSavingDone(false);
-    }
+    await handleSaveAll();
+    onClose();
   };
 
   return (
@@ -1007,9 +1097,20 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-                    Mobile Number *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Mobile Number *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsDialerOpen(true)}
+                      className="inline-flex items-center gap-1 text-[10px] font-bold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-2 py-0.5 rounded border border-orange-200 transition-all active:scale-95 cursor-pointer shadow-2xs"
+                      title="Launch In-App Web Dialer to call client"
+                    >
+                      <PhoneCall className="w-2.5 h-2.5" />
+                      <span>Live Call</span>
+                    </button>
+                  </div>
                   <div className="relative">
                     <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                     <input
@@ -1045,6 +1146,42 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                     placeholder="Client project scope details..."
                     className="w-full text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-orange-400"
                   />
+                </div>
+
+                {/* Dedicated Provision: Save Client Information Button */}
+                <div className="sm:col-span-2 pt-2.5 mt-1 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div className="text-[11px]">
+                    {clientInfoSaveSuccess ? (
+                      <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 animate-in fade-in">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Client Information Saved to Database!</span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 text-[10px]">
+                        Persists Customer Name, Company, Email, Mobile & Focus Area directly to CRM database.
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveClientInfo}
+                    disabled={isSavingClientInfo}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-lg text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer shrink-0"
+                    title="Save client basic details to database"
+                  >
+                    {isSavingClientInfo ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Saving...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Save Client Information</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
             </div>
@@ -1103,15 +1240,27 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsAutoFillerOpen(!isAutoFillerOpen)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
-                    title="Paste discovery call transcript to auto-fill all 4 inputs"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-100 animate-pulse" />
-                    <span>{isAutoFillerOpen ? 'Hide Transcript Assistant' : '✨ AI Transcript Auto-Filler'}</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsDialerOpen(true)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+                      title="Launch In-App Web Dialer to call client directly"
+                    >
+                      <PhoneCall className="w-3.5 h-3.5 text-emerald-100" />
+                      <span>📞 Start Live Call</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsAutoFillerOpen(!isAutoFillerOpen)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+                      title="Paste discovery call transcript to auto-fill all 4 inputs"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-100 animate-pulse" />
+                      <span>{isAutoFillerOpen ? 'Hide Transcript Assistant' : '✨ AI Transcript Auto-Filler'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* AI Call Transcript Auto-Filler Drawer */}
@@ -1141,7 +1290,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                       rows={3}
                       value={transcriptInput}
                       onChange={(e) => setTranscriptInput(e.target.value)}
-                      placeholder="Paste raw call transcript, meeting notes, or client dialogue here... (e.g. Spoke with Sarah at Acme Corp. Budget discussed is $75,000, target launch in 45 days. Seeking Python AWS cloud migration...)"
+                      placeholder="Paste raw call transcript, meeting notes, or client dialogue here... (e.g. Spoke with Sarah at TechCorp. Budget discussed is ₹60 Lakhs, target launch in 45 days. Seeking Python AWS cloud migration...)"
                       className="w-full text-xs text-slate-800 bg-white border border-amber-300 rounded-lg p-2.5 focus:outline-none focus:ring-1 focus:ring-orange-500 font-sans leading-relaxed"
                     />
 
@@ -1151,35 +1300,35 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          const sample = "Discovery call with Sarah, VP of Engineering at TechGlobal Inc. They have an allocated budget of $75,000 to $90,000. Expected timeline is immediate (< 30 days) to resolve severe on-premise server downtime. Primary requirement: Python FastAPI backend migration to AWS ECS with microservices and PostgreSQL.";
+                          const sample = "Discovery call with Sarah, VP of Engineering at TechGlobal Inc. They have an allocated budget of ₹60 Lakhs to ₹75 Lakhs. Expected timeline is immediate (< 30 days) to resolve severe on-premise server downtime. Primary requirement: Python FastAPI backend migration to AWS ECS with microservices and PostgreSQL.";
                           setTranscriptInput(sample);
                           handleExtractTranscript(sample);
                         }}
                         className="px-2 py-0.5 bg-white hover:bg-orange-50 text-slate-700 hover:text-orange-700 rounded border border-slate-200 transition-colors font-medium cursor-pointer"
                       >
-                        ⚡ Cloud Migration ($75k, &lt;30d)
+                        ⚡ Cloud Migration (₹60L-₹75L, &lt;30d)
                       </button>
                       <button
                         type="button"
                         onClick={() => {
-                          const sample = "Meeting with Mark, CTO at Apex FinTech Solutions. Budget is confirmed at $120,000 for a cross-platform mobile application (iOS and Android using Flutter) with biometric security and Stripe payment gateway. Target launch is Q3 (1 - 3 months). Client requested initial commercial proposal.";
+                          const sample = "Meeting with Mark, CTO at Apex FinTech Solutions. Budget is confirmed at ₹1.2 Crore for a cross-platform mobile application (iOS and Android using Flutter) with biometric security and Razorpay payment gateway. Target launch is Q3 (1 - 3 months). Client requested initial commercial proposal.";
                           setTranscriptInput(sample);
                           handleExtractTranscript(sample);
                         }}
                         className="px-2 py-0.5 bg-white hover:bg-orange-50 text-slate-700 hover:text-orange-700 rounded border border-slate-200 transition-colors font-medium cursor-pointer"
                       >
-                        ⚡ FinTech App ($120k, 1-3m)
+                        ⚡ FinTech App (₹1.2 Cr, 1-3m)
                       </button>
                       <button
                         type="button"
                         onClick={() => {
-                          const sample = "Initial scoping call with Elena, Product Lead at Horizon Logistics. Budget is $40,000 with tentative go-live in 3 - 6 months. Seeking AI document extraction and OCR pipeline to automate freight bill processing. Client needs discovery with technical architect.";
+                          const sample = "Initial scoping call with Elena, Product Lead at Horizon Logistics. Budget is ₹35 Lakhs with tentative go-live in 3 - 6 months. Seeking AI document extraction and OCR pipeline to automate freight bill processing. Client needs discovery with technical architect.";
                           setTranscriptInput(sample);
                           handleExtractTranscript(sample);
                         }}
                         className="px-2 py-0.5 bg-white hover:bg-orange-50 text-slate-700 hover:text-orange-700 rounded border border-slate-200 transition-colors font-medium cursor-pointer"
                       >
-                        ⚡ AI Logistics ($40k, 3-6m)
+                        ⚡ AI Logistics (₹35L, 3-6m)
                       </button>
                     </div>
 
@@ -1223,27 +1372,27 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-amber-50/40 p-3 rounded-xl border border-amber-200">
-                  {/* 1. Client Budget */}
+                  {/* 1. Client Budget (Indian Rupee INR Conversion) */}
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold uppercase tracking-wider text-amber-950 flex items-center justify-between">
                       <span className="flex items-center gap-1">
-                        <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>1. Client Budget *</span>
+                        <span className="w-3.5 h-3.5 text-emerald-700 font-extrabold flex items-center justify-center text-xs">₹</span>
+                        <span>1. Client Budget (INR) *</span>
                       </span>
                       <span className="text-[9px] font-semibold text-slate-400">Target Range</span>
                     </label>
                     <div className="relative">
-                      <DollarSign className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                      <span className="w-3.5 h-3.5 text-slate-400 font-bold absolute left-2.5 top-1.5 flex items-center justify-center text-xs">₹</span>
                       <input
                         type="text"
                         value={budgetVal}
                         onChange={(e) => setBudgetVal(e.target.value)}
-                        placeholder="Enter verified client budget (e.g. $40,000 - $60,000)"
+                        placeholder="Enter verified client budget in INR (e.g. ₹25 Lakhs - ₹40 Lakhs or ₹1.5 Cr)"
                         className="w-full pl-8 text-xs font-semibold text-slate-800 bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-orange-400"
                       />
                     </div>
                     <div className="flex flex-wrap gap-1 pt-0.5">
-                      {['<$25k', '$25k-$50k', '$50k-$100k', '$100k-$250k', '$250k+'].map((b) => (
+                      {['< ₹10 Lakhs', '₹10L - ₹25L', '₹25L - ₹50L', '₹50L - ₹1 Cr', '₹1 Cr+'].map((b) => (
                         <button
                           key={b}
                           type="button"
@@ -1350,6 +1499,42 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                       placeholder="Add notes for the sales specialist (e.g. client prefers morning calls, budget confirmed)..."
                       className="w-full text-xs text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-orange-400"
                     />
+                  </div>
+
+                  {/* Dedicated Provision: Save Discovery Intake Details Button */}
+                  <div className="sm:col-span-2 pt-2.5 mt-1 border-t border-amber-200/80 flex items-center justify-between gap-2">
+                    <div className="text-[11px]">
+                      {discoverySaveSuccess ? (
+                        <span className="inline-flex items-center gap-1.5 text-emerald-800 font-bold bg-emerald-100 px-2.5 py-1 rounded-md border border-emerald-300 animate-in fade-in">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Discovery Call Details Saved to Database!</span>
+                        </span>
+                      ) : (
+                        <span className="text-amber-900/80 text-[10px]">
+                          Saves Budget, Company, Timeline, and Call Discussion notes.
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleSaveDiscoveryIntake}
+                      disabled={isSavingDiscovery}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer shrink-0"
+                      title="Save client intake and call discovery details to database"
+                    >
+                      {isSavingDiscovery ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Saving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-amber-100" />
+                          <span>Save Discovery Intake</span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -2253,16 +2438,60 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={handleDone}
-            disabled={isSavingDone}
-            className="flex items-center gap-1.5 px-4 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800 transition-colors disabled:opacity-60 cursor-pointer"
-          >
-            {isSavingDone && <RefreshCw className="w-3 h-3 animate-spin" />}
-            <span>{isSavingDone ? 'Saving...' : 'Done'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleSaveAll}
+              disabled={isSavingDone}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer shadow-2xs"
+              title="Save all changes without closing modal"
+            >
+              {isSavingDone ? (
+                <>
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Save Changes</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDone}
+              disabled={isSavingDone}
+              className="flex items-center gap-1.5 px-4 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800 transition-colors disabled:opacity-60 cursor-pointer"
+              title="Save all changes and close modal"
+            >
+              <span>Done</span>
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Live In-App Calling Hub & Softphone Web Dialer */}
+      <LiveCallHub
+        isOpen={isDialerOpen}
+        onClose={() => setIsDialerOpen(false)}
+        lead={lead}
+        onCallLogged={(leadId, callDetails) => {
+          setScheduledCall({
+            date: callDetails.date,
+            time: callDetails.time,
+            type: 'Web Dialer',
+            status: 'Completed',
+            notes: callDetails.notes,
+            duration: callDetails.duration,
+          });
+        }}
+        onSendToAITranscript={(callNotes) => {
+          setIsAutoFillerOpen(true);
+          handleExtractTranscript(callNotes);
+        }}
+      />
     </div>
   );
 };
