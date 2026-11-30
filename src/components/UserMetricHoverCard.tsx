@@ -231,10 +231,17 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
     }
   }, [isOpen, calculatePosition]);
 
-  // Reposition on window resize or scroll
+  // Reposition on window resize or external scroll (ignore scrolling inside the popover itself)
   useEffect(() => {
     if (!isOpen) return;
-    const handleScrollOrResize = () => {
+    const handleScrollOrResize = (e: Event) => {
+      if (
+        hoverCardRef.current &&
+        e.target instanceof Node &&
+        hoverCardRef.current.contains(e.target)
+      ) {
+        return;
+      }
       calculatePosition();
     };
     window.addEventListener('scroll', handleScrollOrResize, true);
@@ -247,18 +254,66 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
 
   const handleMouseEnter = () => {
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
-    openTimerRef.current = setTimeout(() => {
-      calculatePosition();
-      setIsOpen(true);
-    }, 100);
+    if (!isOpen) {
+      if (openTimerRef.current) clearTimeout(openTimerRef.current);
+      openTimerRef.current = setTimeout(() => {
+        calculatePosition();
+        setIsOpen(true);
+      }, 100);
+    }
+  };
+
+  const handleCardMouseEnter = () => {
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
   };
 
   const handleMouseLeave = () => {
     if (openTimerRef.current) clearTimeout(openTimerRef.current);
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
       setIsOpen(false);
-    }, 150);
+    }, 60);
   };
+
+  // Safety check: ensure popover always closes quickly when cursor moves outside both trigger and card
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const isInsideRect = (rect: DOMRect | undefined, x: number, y: number, pad: number) => {
+      if (!rect) return false;
+      return (
+        x >= rect.left - pad &&
+        x <= rect.right + pad &&
+        y >= rect.top - pad &&
+        y <= rect.bottom + pad
+      );
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const triggerRect = triggerRef.current?.getBoundingClientRect();
+      const cardRect = hoverCardRef.current?.getBoundingClientRect();
+      const inTrigger = isInsideRect(triggerRect, e.clientX, e.clientY, 8);
+      const inCard = isInsideRect(cardRect, e.clientX, e.clientY, 8);
+
+      if (inTrigger || inCard) {
+        if (closeTimerRef.current) {
+          clearTimeout(closeTimerRef.current);
+          closeTimerRef.current = null;
+        }
+      } else if (!closeTimerRef.current) {
+        closeTimerRef.current = setTimeout(() => {
+          closeTimerRef.current = null;
+          setIsOpen(false);
+        }, 60);
+      }
+    };
+
+    document.addEventListener('pointermove', handlePointerMove, { passive: true });
+    return () => {
+      document.removeEventListener('pointermove', handlePointerMove);
+    };
+  }, [isOpen]);
 
   const metrics = computeUserMetrics(manager, leads);
   const isOutOfOffice = manager.status === 'Out of Office';
@@ -283,7 +338,7 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
         createPortal(
           <div
             ref={hoverCardRef}
-            onMouseEnter={handleMouseEnter}
+            onMouseEnter={handleCardMouseEnter}
             onMouseLeave={handleMouseLeave}
             style={{
               position: 'fixed',

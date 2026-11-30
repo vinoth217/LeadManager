@@ -23,30 +23,23 @@ export async function GET(request: Request) {
   const levelFilter = searchParams.get('level'); // '1' | '2' | '3' | 'all'
   const query = searchParams.get('q')?.toLowerCase() || '';
   const user = searchParams.get('user');
+  const userId = searchParams.get('userId');
   const role = searchParams.get('role');
-  const roleLevel = searchParams.get('roleLevel');
 
   const isAdmin = role === 'admin';
 
   let leads = await db.getLeads();
 
   // Role-based scoping:
-  // - Admin sees everything
-  // - Level 1 (Lead Manager) sees all Level 1 intake leads + any assigned directly to them
-  // - Level 2 (Sales Team) sees Level 2 leads assigned to them (or all Level 2 leads if filtered)
-  // - Level 3 (Technical Team) sees Level 3 leads assigned to them (or all Level 3 leads)
-  if (!isAdmin && user) {
-    const parsedLevel = roleLevel ? Number(roleLevel) : (role === 'lead_manager' ? 1 : role === 'sales_team' ? 2 : role === 'technical_team' ? 3 : 0);
-    if (parsedLevel === 1) {
-      // Level 1 Lead Managers see all Level 1 intake leads + their own leads
-      leads = leads.filter(
-        (l) => (l.workflowLevel || 1) === 1 || (l.manager || '').trim().toLowerCase() === user.trim().toLowerCase()
-      );
-    } else {
-      leads = leads.filter(
-        (l) => (l.manager || '').trim().toLowerCase() === user.trim().toLowerCase()
-      );
-    }
+  // - Admin sees the full lead list
+  // - All other logged-in users see ONLY leads assigned to them
+  if (!isAdmin && (user || userId)) {
+    const normalizedUser = (user || '').trim().toLowerCase();
+    leads = leads.filter((l) => {
+      const matchesName = normalizedUser && (l.manager || '').trim().toLowerCase() === normalizedUser;
+      const matchesId = userId && l.managerId && l.managerId === userId;
+      return Boolean(matchesName || matchesId);
+    });
   }
 
   // Filter by Workflow Level (L1, L2, L3) if specified

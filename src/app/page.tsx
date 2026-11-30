@@ -1,29 +1,32 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { Header } from '@/components/Header';
 import { DashboardView } from '@/components/DashboardView';
 import { MetricsBar } from '@/components/MetricsBar';
 import { FilterTabs } from '@/components/FilterTabs';
-import { Toolbar } from '@/components/Toolbar';
+import { Toolbar, LeadSortOption } from '@/components/Toolbar';
 import { LeadsTable } from '@/components/LeadsTable';
 import { BatchActionBar } from '@/components/BatchActionBar';
 import { LeadDetailModal } from '@/components/LeadDetailModal';
 import { ManagersModal } from '@/components/ManagersModal';
 import { UsersView } from '@/components/UsersView';
 import { LoginView } from '@/components/LoginView';
-import { LiveCallHub } from '@/components/LiveCallHub';
-import { ShieldAlert, Sparkles, CheckCircle2, X, PhoneCall } from 'lucide-react';
+import { ShieldAlert, Sparkles, CheckCircle2, X } from 'lucide-react';
 import { Lead, LeadStats, Manager, UserSystemRole, ScheduledCall } from '@/types';
 import { INITIAL_MANAGERS } from '@/lib/constants';
+import {
+  isWithinReminderWindow,
+  getMinutesUntilCall,
+  getReminderKey,
+} from '@/lib/callReminder';
 
 export default function App() {
   const [isMounted, setIsMounted] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'leads' | 'users'>('dashboard');
   const [currentUser, setCurrentUser] = useState<Manager | null>(null);
   const [currentUserRole, setCurrentUserRole] = useState<UserSystemRole>('admin');
-  const [isGlobalDialerOpen, setIsGlobalDialerOpen] = useState<boolean>(false);
 
   // Load persisted authentication state and URL params on client mount (prevents SSR hydration mismatch)
   useEffect(() => {
@@ -114,6 +117,34 @@ export default function App() {
   const [workflowLevelFilter, setWorkflowLevelFilter] = useState<'all' | '1' | '2' | '3'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [sortBy, setSortBy] = useState<LeadSortOption>('newest');
+
+  const sortedLeads = useMemo(() => {
+    const copy = [...leads];
+    switch (sortBy) {
+      case 'oldest':
+        return copy.sort((a, b) => {
+          const da = new Date(a.created).getTime() || 0;
+          const db = new Date(b.created).getTime() || 0;
+          return da - db;
+        });
+      case 'score_desc':
+        return copy.sort((a, b) => (b.score || 0) - (a.score || 0));
+      case 'score_asc':
+        return copy.sort((a, b) => (a.score || 0) - (b.score || 0));
+      case 'name_asc':
+        return copy.sort((a, b) => (a.customer || '').localeCompare(b.customer || ''));
+      case 'level_desc':
+        return copy.sort((a, b) => (b.workflowLevel || 1) - (a.workflowLevel || 1));
+      case 'newest':
+      default:
+        return copy.sort((a, b) => {
+          const da = new Date(a.created).getTime() || 0;
+          const db = new Date(b.created).getTime() || 0;
+          return db - da;
+        });
+    }
+  }, [leads, sortBy]);
 
   // Modals
   const [activeLead, setActiveLead] = useState<Lead | null>(null);
@@ -135,6 +166,63 @@ export default function App() {
     setTimeout(() => setToastMessage(null), 3500);
   }, []);
 
+  // 30-minute advance call reminder checker (runs immediately & every 15s)
+  useEffect(() => {
+    if (!leads || leads.length === 0) return;
+
+    const checkReminders = () => {
+      let sentKeys: string[] = [];
+      try {
+        const raw = localStorage.getItem('lead_call_reminders_sent');
+        sentKeys = raw ? JSON.parse(raw) : [];
+      } catch {
+        sentKeys = [];
+      }
+
+      const newlySent: string[] = [];
+      for (const lead of leads) {
+        if (!lead.scheduledCall) continue;
+        if (!isWithinReminderWindow(lead.scheduledCall, 30)) continue;
+
+        const key = getReminderKey(lead.id, lead.scheduledCall);
+        if (sentKeys.includes(key)) continue;
+
+        const mins = getMinutesUntilCall(lead.scheduledCall) ?? 0;
+        const msg = `⏰ Upcoming Call in ${mins} min: ${lead.customer} (${lead.company}) at ${lead.scheduledCall.time} via ${lead.scheduledCall.type || 'Phone'}`;
+
+        setToastMessage({ text: msg, type: 'info' });
+        setTimeout(() => setToastMessage(null), 8000);
+
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+          try {
+            new Notification(`Call Reminder (${mins}m): ${lead.customer}`, {
+              body: `${lead.company} • Scheduled at ${lead.scheduledCall.time} (${lead.scheduledCall.type || 'Phone'})`,
+            });
+          } catch {
+            // Ignore browser notification errors
+          }
+        }
+
+        newlySent.push(key);
+      }
+
+      if (newlySent.length > 0) {
+        try {
+          localStorage.setItem(
+            'lead_call_reminders_sent',
+            JSON.stringify([...sentKeys, ...newlySent].slice(-100))
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+    };
+
+    checkReminders();
+    const interval = setInterval(checkReminders, 15000);
+    return () => clearInterval(interval);
+  }, [leads]);
+
   // Fetch leads from API (user-scoped for specialists/members)
   const fetchLeads = useCallback(async () => {
     try {
@@ -146,6 +234,7 @@ export default function App() {
       }
       if (currentUser?.name) {
         params.set('user', currentUser.name);
+        if (currentUser.id) params.set('userId', currentUser.id);
         params.set('role', currentUser.userRole || 'specialist');
         if (currentUser.roleLevel !== undefined && currentUser.roleLevel !== null) {
           params.set('roleLevel', String(currentUser.roleLevel));
@@ -168,7 +257,7 @@ export default function App() {
     } catch (err) {
       console.warn('Error fetching leads:', err);
     }
-  }, [currentFilterTab, searchQuery, workflowLevelFilter, currentUser?.name, currentUser?.userRole, currentUser?.roleLevel]);
+  }, [currentFilterTab, searchQuery, workflowLevelFilter, currentUser?.id, currentUser?.name, currentUser?.userRole, currentUser?.roleLevel]);
 
   useEffect(() => {
     if (isMounted && currentUser) {
@@ -421,6 +510,22 @@ export default function App() {
       );
 
       fetchLeads();
+
+      if (scheduledCall) {
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+          Notification.requestPermission().catch(() => {});
+        }
+        const mins = getMinutesUntilCall(scheduledCall);
+        setToastMessage({
+          text:
+            mins !== null && mins >= 0 && mins <= 30
+              ? `⏰ Call with ${updatedLead?.customer || 'client'} is in ${mins} min (${scheduledCall.time}).`
+              : `📅 Call booked for ${scheduledCall.date} at ${scheduledCall.time}. You'll get a reminder 30 mins before.`,
+          type: 'success',
+        });
+        setTimeout(() => setToastMessage(null), 5000);
+      }
+
       return updatedLead;
     } catch (err) {
       console.error('Failed to schedule call:', err);
@@ -570,7 +675,8 @@ export default function App() {
               onSearchChange={(q) => setSearchQuery(q)}
               viewMode={viewMode}
               onViewModeChange={(mode) => setViewMode(mode)}
-              onExport={handleExport}
+              sortBy={sortBy}
+              onSortChange={(s) => setSortBy(s)}
               workflowLevelFilter={workflowLevelFilter}
               onWorkflowLevelChange={(lvl) => setWorkflowLevelFilter(lvl)}
             />
@@ -578,13 +684,14 @@ export default function App() {
             {/* Main Data Table */}
             <div className="flex-1 pb-24">
               <LeadsTable
-                leads={leads}
+                leads={sortedLeads}
                 selectedIds={selectedIds}
                 onToggleSelect={handleToggleSelect}
                 onSelectAll={handleSelectAll}
                 onLeadClick={(lead) => setActiveLead(lead)}
                 onDeleteLead={handleDeleteLead}
                 managers={managers}
+                viewMode={viewMode}
               />
             </div>
 
@@ -621,29 +728,6 @@ export default function App() {
         isOpen={isManagersModalOpen}
         onClose={() => setIsManagersModalOpen(false)}
         managers={managers}
-      />
-
-      {/* Global Floating In-App Web Dialer Button */}
-      <button
-        type="button"
-        onClick={() => setIsGlobalDialerOpen(true)}
-        className="fixed bottom-6 right-6 z-40 flex items-center gap-2.5 px-4 py-2.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-800 text-white rounded-full shadow-xl hover:shadow-2xl transition-all duration-200 active:scale-95 group font-semibold text-xs cursor-pointer border border-emerald-400/40"
-        title="Open In-App Web Dialer Softphone"
-      >
-        <span className="relative flex h-2.5 w-2.5">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-200 opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-100"></span>
-        </span>
-        <PhoneCall className="w-4 h-4 group-hover:scale-110 transition-transform text-white" />
-        <span>Live Web Dialer</span>
-      </button>
-
-      {/* Global In-App Web Dialer Hub */}
-      <LiveCallHub
-        isOpen={isGlobalDialerOpen}
-        onClose={() => setIsGlobalDialerOpen(false)}
-        lead={activeLead || (leads.length > 0 ? leads[0] : null)}
-        onCallLogged={() => fetchLeads()}
       />
 
       {/* Toast Notification */}

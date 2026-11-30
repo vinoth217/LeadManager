@@ -35,11 +35,11 @@ export interface Manager {
 export interface ScheduledCall {
   date: string;
   time: string;
-  type?: 'Phone' | 'Google Meet' | 'Zoom' | 'Teams' | 'Web Dialer';
+  type?: 'Phone' | 'Google Meet' | 'Zoom' | 'Teams';
   notes?: string;
   status?: 'Scheduled' | 'Completed' | 'Cancelled';
   duration?: string; // e.g. "04:22"
-  callMode?: 'Web Audio Call' | 'Phone (tel:)' | 'Microsoft Teams' | 'Instant Web Meeting';
+  callMode?: 'Phone (tel:)' | 'Google Meet' | 'Microsoft Teams';
   updatedAt?: string;
 }
 
@@ -48,6 +48,16 @@ export interface ScheduledCall {
 // 2 = Level 2 (Sales Team Qualification & Proposal)
 // 3 = Level 3 (Technical Team Architecture & Scoping)
 export type WorkflowLevel = 1 | 2 | 3;
+
+export interface TechnicalDocument {
+  id: string;
+  name: string;
+  size: number;
+  mimeType: string;
+  dataUrl: string;
+  uploadedAt: string;
+  uploadedBy?: string;
+}
 
 export interface LevelProgressionData {
   // Level 1: Lead Manager basic info validation
@@ -66,6 +76,11 @@ export interface LevelProgressionData {
   level2ConversionProbability?: number; // 0 - 100% conversion probability
   level2ConversionRatio?: string; // e.g. "1 : 1.19" or "84% High"
   level2ConversionAnalysis?: string; // AI analysis of conversion ratio
+  level2CommercialViability?: 'High' | 'Moderate' | 'Low';
+  level2DecisionAuthority?: 'Economic Buyer' | 'Technical Evaluator' | 'Champion' | 'Unknown';
+  level2ScopeClarity?: 'Clear' | 'Needs Discovery' | 'High Risk';
+  level2CompetitorRisk?: 'Low' | 'Medium' | 'High';
+  level2GoNoGoVerdict?: 'Pending Review' | 'Proceed to L3' | 'Hold - Needs Info' | 'Drop / Disqualify';
   level2Notes?: string;
   level2CompletedAt?: string;
   level2CompletedBy?: string;
@@ -77,6 +92,7 @@ export interface LevelProgressionData {
   level3TechStack?: string[];
   level3EstimatedEffort?: string;
   level3Notes?: string;
+  level3Documents?: TechnicalDocument[];
   level3CompletedAt?: string;
   level3CompletedBy?: string;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Sparkles,
@@ -40,11 +40,19 @@ import {
   Download,
   Printer,
   FileDown,
+  UploadCloud,
+  Eye,
 } from 'lucide-react';
-import { Lead, Manager, ScheduledCall, WorkflowLevel } from '@/types';
+import { Lead, Manager, ScheduledCall, WorkflowLevel, TechnicalDocument } from '@/types';
 import { UserMetricHoverCard } from '@/components/UserMetricHoverCard';
 import { downloadBRDDocument } from '@/lib/brdGenerator';
-import { LiveCallHub } from '@/components/LiveCallHub';
+import { CallConnectModal, CallPlatform } from '@/components/CallConnectModal';
+import { parseTranscriptFile } from '@/lib/transcriptFileParser';
+import { isWithinReminderWindow, getMinutesUntilCall } from '@/lib/callReminder';
+import {
+  Level2PreIntegrationAccordion,
+  Level2EvaluationPayload,
+} from '@/components/Level2PreIntegrationAccordion';
 
 interface LeadDetailModalProps {
   lead: Lead | null;
@@ -177,15 +185,15 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
   const [hasEvaluatedCall, setHasEvaluatedCall] = useState<boolean>(false);
   const [qualityRatingVal, setQualityRatingVal] = useState<number>(0);
   const [qualityTierVal, setQualityTierVal] = useState<string>('Pending Call Discovery');
-  const [conversionProbVal, setConversionProbVal] = useState<number>(80);
-  const [conversionRatioVal, setConversionRatioVal] = useState<string>('1 : 1.25');
+  const [conversionProbVal, setConversionProbVal] = useState<number>(0);
+  const [conversionRatioVal, setConversionRatioVal] = useState<string>('Pending');
   const [conversionAnalysisVal, setConversionAnalysisVal] = useState<string>('');
   const [ratingBreakdownVal, setRatingBreakdownVal] = useState<{
     budgetScore: number;
     timelineScore: number;
     discussionScore: number;
     companyScore: number;
-  }>({ budgetScore: 8.0, timelineScore: 8.0, discussionScore: 8.0, companyScore: 8.0 });
+  }>({ budgetScore: 0, timelineScore: 0, discussionScore: 0, companyScore: 0 });
   const [isEvaluatingQuality, setIsEvaluatingQuality] = useState(false);
   const [evalSuccessMessage, setEvalSuccessMessage] = useState<string | null>(null);
 
@@ -214,6 +222,10 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
     'PostgreSQL',
   ]);
   const [isSavingTechReview, setIsSavingTechReview] = useState(false);
+  const [techDocuments, setTechDocuments] = useState<TechnicalDocument[]>([]);
+  const [isUploadingTechDoc, setIsUploadingTechDoc] = useState(false);
+  const [previewTechDoc, setPreviewTechDoc] = useState<TechnicalDocument | null>(null);
+  const techDocInputRef = useRef<HTMLInputElement>(null);
 
   // Dedicated Call Schedule State
   const [scheduledCall, setScheduledCall] = useState<ScheduledCall | null>(null);
@@ -225,7 +237,19 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
   const [isSavingCall, setIsSavingCall] = useState(false);
   const [callSaveSuccess, setCallSaveSuccess] = useState(false);
   const [isDownloadingBRD, setIsDownloadingBRD] = useState(false);
-  const [isDialerOpen, setIsDialerOpen] = useState(false);
+
+  // Level 2 Pre-Integration Team Evaluation State
+  const [level2Evaluation, setLevel2Evaluation] = useState<Level2EvaluationPayload>({
+    level2CommercialViability: 'Moderate',
+    level2DecisionAuthority: 'Unknown',
+    level2ScopeClarity: 'Needs Discovery',
+    level2CompetitorRisk: 'Low',
+    level2GoNoGoVerdict: 'Pending Review',
+    level2Notes: '',
+  });
+  const [isSavingLevel2Eval, setIsSavingLevel2Eval] = useState(false);
+  const [level2EvalSaveSuccess, setLevel2EvalSaveSuccess] = useState(false);
+  const [callModalPlatform, setCallModalPlatform] = useState<CallPlatform | null>(null);
   const [isSavingClientInfo, setIsSavingClientInfo] = useState(false);
   const [clientInfoSaveSuccess, setClientInfoSaveSuccess] = useState(false);
   const [isSavingDiscovery, setIsSavingDiscovery] = useState(false);
@@ -236,6 +260,36 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
   const [transcriptInput, setTranscriptInput] = useState('');
   const [isExtractingTranscript, setIsExtractingTranscript] = useState(false);
   const [transcriptExtractSuccess, setTranscriptExtractSuccess] = useState<string | null>(null);
+  const [uploadedTranscriptName, setUploadedTranscriptName] = useState<string | null>(null);
+  const [isParsingTranscriptFile, setIsParsingTranscriptFile] = useState(false);
+  const transcriptFileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleTranscriptFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsParsingTranscriptFile(true);
+    setUploadedTranscriptName(null);
+    try {
+      const extractedText = await parseTranscriptFile(file);
+      if (!extractedText) {
+        alert('Could not extract readable text from this file. Please try a .docx, .vtt, or .txt transcript.');
+        return;
+      }
+      setTranscriptInput(extractedText);
+      setUploadedTranscriptName(file.name);
+      await handleExtractTranscript(extractedText);
+    } catch (err) {
+      console.error('Failed to parse transcript file:', err);
+      alert('Failed to read transcript file. Please ensure it is a valid .docx, .doc, .vtt, or .txt file.');
+    } finally {
+      setIsParsingTranscriptFile(false);
+      e.target.value = '';
+    }
+  };
+
+  // Active Tab for Level-based view (tab design)
+  const [activeLevel, setActiveLevel] = useState<1 | 2 | 3>((lead?.workflowLevel as 1 | 2 | 3) || 1);
 
   // Sync state whenever lead changes
   useEffect(() => {
@@ -256,6 +310,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
     setLevel1Notes(lead.levelData?.level1Notes || '');
     setCheckIdVerified(lead.levelData?.level1Verified ?? true);
     setLevel2PromotionResult(null);
+    setActiveLevel((lead.workflowLevel as 1 | 2 | 3) || 1);
 
     // Hydrate Call Discussion & Quality Rating (strictly for Lead Manager call notes, not client web message)
     const initialCallDiscussion = lead.levelData?.level1CallDiscussion || '';
@@ -278,25 +333,51 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         ? 'Standard Potential'
         : 'Pending Call Discovery'
     );
-    const initialConvProb = lead.levelData?.level2ConversionProbability || lead.aiInsights?.conversionProbability || (initialRating > 0 ? Math.min(95, Math.max(30, Math.round(initialRating * 9.5))) : 75);
+    const initialConvProb =
+      lead.levelData?.level2ConversionProbability ||
+      lead.aiInsights?.conversionProbability ||
+      (initialRating > 0 ? Math.min(95, Math.max(30, Math.round(initialRating * 9.5))) : 0);
     setConversionProbVal(initialConvProb);
-    setConversionRatioVal(lead.levelData?.level2ConversionRatio || lead.aiInsights?.conversionRatio || `1 : ${(100 / initialConvProb).toFixed(2)}`);
+    setConversionRatioVal(
+      lead.levelData?.level2ConversionRatio ||
+        lead.aiInsights?.conversionRatio ||
+        (initialConvProb > 0 ? `1 : ${(100 / initialConvProb).toFixed(2)}` : 'Pending')
+    );
     setConversionAnalysisVal(lead.levelData?.level2ConversionAnalysis || lead.levelData?.level1RatingExplanation || '');
+    setRatingBreakdownVal(
+      initialRating > 0
+        ? {
+            budgetScore: lead.estimatedBudget ? Math.min(10, Math.round(initialRating * 10) / 10) : 0,
+            timelineScore: lead.timeline ? Math.min(10, Math.round(initialRating * 10) / 10) : 0,
+            discussionScore: initialCallDiscussion ? Math.min(10, Math.round(initialRating * 10) / 10) : 0,
+            companyScore: lead.company ? Math.min(10, Math.round(initialRating * 10) / 10) : 0,
+          }
+        : { budgetScore: 0, timelineScore: 0, discussionScore: 0, companyScore: 0 }
+    );
     setEvalSuccessMessage(null);
 
-    // Hydrate Level 3 Tech Scoping
-    if (lead.levelData?.level3Feasibility) {
-      setTechFeasibility(lead.levelData.level3Feasibility);
-    }
-    if (lead.levelData?.level3EstimatedEffort) {
-      setTechEffort(lead.levelData.level3EstimatedEffort);
-    }
-    if (lead.levelData?.level3Notes) {
-      setTechNotes(lead.levelData.level3Notes);
-    }
-    if (lead.levelData?.level3TechStack && lead.levelData.level3TechStack.length > 0) {
-      setSelectedTechStack(lead.levelData.level3TechStack);
-    }
+    // Hydrate Level 2 Pre-Integration Team Evaluation
+    setLevel2Evaluation({
+      level2CommercialViability: lead.levelData?.level2CommercialViability || 'Moderate',
+      level2DecisionAuthority: lead.levelData?.level2DecisionAuthority || 'Unknown',
+      level2ScopeClarity: lead.levelData?.level2ScopeClarity || 'Needs Discovery',
+      level2CompetitorRisk: lead.levelData?.level2CompetitorRisk || 'Low',
+      level2GoNoGoVerdict: lead.levelData?.level2GoNoGoVerdict || 'Pending Review',
+      level2Notes: lead.levelData?.level2Notes || '',
+    });
+    setLevel2EvalSaveSuccess(false);
+
+    // Hydrate Level 3 Tech Scoping (reset to defaults if lead has no Level 3 data)
+    setTechFeasibility(lead.levelData?.level3Feasibility || 'Feasible');
+    setTechEffort(lead.levelData?.level3EstimatedEffort || '2-4 Weeks');
+    setTechNotes(lead.levelData?.level3Notes || '');
+    setSelectedTechStack(
+      lead.levelData?.level3TechStack && lead.levelData.level3TechStack.length > 0
+        ? lead.levelData.level3TechStack
+        : ['TypeScript', 'Next.js 14', 'PostgreSQL']
+    );
+    setTechDocuments(lead.levelData?.level3Documents || []);
+    setPreviewTechDoc(null);
 
     if (lead.scheduledCall) {
       setScheduledCall(lead.scheduledCall);
@@ -697,6 +778,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         level3EstimatedEffort: techEffort,
         level3TechStack: selectedTechStack,
         level3Notes: techNotes,
+        level3Documents: techDocuments,
         level3CompletedAt: new Date().toISOString(),
         level3CompletedBy: currentUser?.name || 'Technical Architect',
       };
@@ -726,6 +808,90 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
     setSelectedTechStack((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     );
+  };
+
+  const persistTechDocuments = async (nextDocs: TechnicalDocument[]) => {
+    if (!lead) return;
+    const updatedLevelData = {
+      ...(lead.levelData || {}),
+      level3Feasibility: techFeasibility,
+      level3EstimatedEffort: techEffort,
+      level3TechStack: selectedTechStack,
+      level3Notes: techNotes,
+      level3Documents: nextDocs,
+    };
+
+    const res = await fetch(`/api/leads/${lead.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ levelData: updatedLevelData }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.lead && onLeadUpdated) {
+        onLeadUpdated(data.lead);
+      }
+    }
+  };
+
+  const handleTechDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !lead) return;
+
+    setIsUploadingTechDoc(true);
+    try {
+      const newDocs: TechnicalDocument[] = [];
+      for (const file of Array.from(files)) {
+        if (file.size > 5 * 1024 * 1024) {
+          alert(`"${file.name}" exceeds the 5 MB file limit.`);
+          continue;
+        }
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Failed to read file'));
+          reader.readAsDataURL(file);
+        });
+        newDocs.push({
+          id: `tdoc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          name: file.name,
+          size: file.size,
+          mimeType: file.type || 'application/octet-stream',
+          dataUrl,
+          uploadedAt: new Date().toISOString(),
+          uploadedBy: currentUser?.name || 'Technical Team',
+        });
+      }
+
+      if (newDocs.length > 0) {
+        const nextDocs = [...techDocuments, ...newDocs];
+        setTechDocuments(nextDocs);
+        await persistTechDocuments(nextDocs);
+      }
+    } catch (err) {
+      console.error('Error uploading technical document:', err);
+      alert('Failed to upload technical document.');
+    } finally {
+      setIsUploadingTechDoc(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleDeleteTechDoc = async (docId: string) => {
+    const nextDocs = techDocuments.filter((d) => d.id !== docId);
+    setTechDocuments(nextDocs);
+    if (previewTechDoc?.id === docId) setPreviewTechDoc(null);
+    try {
+      await persistTechDocuments(nextDocs);
+    } catch (err) {
+      console.error('Error removing technical document:', err);
+    }
+  };
+
+  const formatFileSize = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
 
   /**
@@ -809,6 +975,37 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
   };
 
   /**
+   * Save Level 2 Pre-Integration Team Evaluation & Go/No-Go Verdict
+   */
+  const handleSaveLevel2Evaluation = async () => {
+    if (!lead) return;
+    setIsSavingLevel2Eval(true);
+    try {
+      const updatedLevelData = {
+        ...(lead.levelData || {}),
+        ...level2Evaluation,
+      };
+      const res = await fetch(`/api/leads/${lead.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ levelData: updatedLevelData }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.lead && onLeadUpdated) {
+          onLeadUpdated(data.lead);
+        }
+        setLevel2EvalSaveSuccess(true);
+        setTimeout(() => setLevel2EvalSaveSuccess(false), 3000);
+      }
+    } catch (err) {
+      console.error('Failed to save Level 2 team evaluation:', err);
+    } finally {
+      setIsSavingLevel2Eval(false);
+    }
+  };
+
+  /**
    * Save all modified fields across all sections without closing the modal
    */
   const handleSaveAll = async () => {
@@ -823,6 +1020,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         level1Rating: qualityRatingVal,
         level2ConversionProbability: conversionProbVal,
         level2ConversionRatio: conversionRatioVal,
+        ...level2Evaluation,
       };
 
       const res = await fetch(`/api/leads/${lead.id}`, {
@@ -948,83 +1146,124 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5">
+        <div className="overflow-y-auto flex flex-col">
           {/* ======================================================== */}
-          {/* 3-LEVEL WORKFLOW PROGRESSION STEPPER                      */}
+          {/* TAB-BASED WORKFLOW LEVEL SELECTOR                         */}
           {/* ======================================================== */}
-          <div className="bg-slate-50/80 border border-slate-200/90 rounded-xl p-3 shadow-2xs">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 flex items-center gap-1.5">
-              <Layers className="w-3 h-3 text-[#ff6937]" />
-              <span>Multi-Level Team Workflow Pipeline</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {/* Level 1 Pill */}
-              <div
-                className={`p-2.5 rounded-lg border transition-all ${
-                  currentWorkflowLevel === 1
-                    ? 'bg-amber-50 border-amber-300 shadow-2xs ring-1 ring-amber-300'
-                    : 'bg-white border-slate-200 opacity-90'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-amber-700 uppercase">Level 1</span>
-                  {currentWorkflowLevel > 1 ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                  )}
-                </div>
-                <div className="text-xs font-bold text-slate-900 leading-tight">Lead Manager</div>
-                <div className="text-[10px] text-slate-500 truncate mt-0.5">Intake & Verification</div>
+          <div className="flex items-center border-b border-slate-200 gap-0 px-6 bg-white sticky top-0 z-10">
+            {/* Level 1 Tab */}
+            <button
+              type="button"
+              onClick={() => setActiveLevel(1)}
+              className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold transition-all border-b-2 -mb-px ${
+                activeLevel === 1
+                  ? 'text-amber-700 border-amber-500 bg-amber-50/60'
+                  : 'text-slate-500 border-transparent hover:text-amber-600 hover:bg-amber-50/30'
+              }`}
+            >
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                currentWorkflowLevel > 1
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : activeLevel === 1
+                  ? 'bg-amber-500 text-white'
+                  : 'bg-slate-200 text-slate-600'
+              }`}>
+                {currentWorkflowLevel > 1 ? '✓' : '1'}
+              </span>
+              <div className="text-left">
+                <div className="leading-tight">Lead Manager</div>
+                <div className="text-[9px] font-medium text-slate-400">Intake & Verification</div>
               </div>
+            </button>
 
-              {/* Level 2 Pill */}
-              <div
-                className={`p-2.5 rounded-lg border transition-all ${
-                  currentWorkflowLevel === 2
-                    ? 'bg-blue-50 border-blue-300 shadow-2xs ring-1 ring-blue-300'
-                    : currentWorkflowLevel > 2
-                    ? 'bg-white border-slate-200'
-                    : 'bg-slate-100/60 border-slate-200 opacity-60'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-blue-700 uppercase">Level 2</span>
-                  {currentWorkflowLevel > 2 ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : currentWorkflowLevel === 2 ? (
-                    <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-                  ) : null}
-                </div>
-                <div className="text-xs font-bold text-slate-900 leading-tight">Sales Team</div>
-                <div className="text-[10px] text-slate-500 truncate mt-0.5">Gemini AI Assigned</div>
+            {/* Level 2 Tab */}
+            <button
+              type="button"
+              onClick={() => currentWorkflowLevel >= 2 && setActiveLevel(2)}
+              disabled={currentWorkflowLevel < 2}
+              className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold transition-all border-b-2 -mb-px ${
+                currentWorkflowLevel < 2
+                  ? 'text-slate-300 border-transparent cursor-not-allowed opacity-50'
+                  : activeLevel === 2
+                  ? 'text-blue-700 border-blue-500 bg-blue-50/60'
+                  : 'text-slate-500 border-transparent hover:text-blue-600 hover:bg-blue-50/30'
+              }`}
+            >
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                currentWorkflowLevel < 2
+                  ? 'bg-slate-100 text-slate-300'
+                  : currentWorkflowLevel > 2
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : activeLevel === 2
+                  ? 'bg-blue-500 text-white'
+                  : 'bg-slate-200 text-slate-600'
+              }`}>
+                {currentWorkflowLevel > 2 ? '✓' : '2'}
+              </span>
+              <div className="text-left">
+                <div className="leading-tight">Sales Team</div>
+                <div className="text-[9px] font-medium text-slate-400">{currentWorkflowLevel < 2 ? 'Locked' : 'Gemini AI Match'}</div>
               </div>
+              {currentWorkflowLevel < 2 && (
+                <span className="text-[8px] font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">🔒</span>
+              )}
+            </button>
 
-              {/* Level 3 Pill */}
-              <div
-                className={`p-2.5 rounded-lg border transition-all ${
-                  currentWorkflowLevel === 3
-                    ? 'bg-purple-50 border-purple-300 shadow-2xs ring-1 ring-purple-300'
-                    : 'bg-slate-100/60 border-slate-200 opacity-60'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-bold text-purple-700 uppercase">Level 3</span>
-                  {currentWorkflowLevel === 3 && lead.levelData?.level3CompletedAt ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : currentWorkflowLevel === 3 ? (
-                    <span className="w-2 h-2 rounded-full bg-purple-500 animate-pulse" />
-                  ) : null}
-                </div>
-                <div className="text-xs font-bold text-slate-900 leading-tight">Technical Team</div>
-                <div className="text-[10px] text-slate-500 truncate mt-0.5">Architecture Scoping</div>
+            {/* Level 3 Tab */}
+            <button
+              type="button"
+              onClick={() => currentWorkflowLevel >= 3 && setActiveLevel(3)}
+              disabled={currentWorkflowLevel < 3}
+              className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold transition-all border-b-2 -mb-px ${
+                currentWorkflowLevel < 3
+                  ? 'text-slate-300 border-transparent cursor-not-allowed opacity-50'
+                  : activeLevel === 3
+                  ? 'text-purple-700 border-purple-500 bg-purple-50/60'
+                  : 'text-slate-500 border-transparent hover:text-purple-600 hover:bg-purple-50/30'
+              }`}
+            >
+              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                currentWorkflowLevel < 3
+                  ? 'bg-slate-100 text-slate-300'
+                  : currentWorkflowLevel === 3 && lead.levelData?.level3CompletedAt
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : activeLevel === 3
+                  ? 'bg-purple-500 text-white'
+                  : 'bg-slate-200 text-slate-600'
+              }`}>
+                {currentWorkflowLevel === 3 && lead.levelData?.level3CompletedAt ? '✓' : '3'}
+              </span>
+              <div className="text-left">
+                <div className="leading-tight">Tech Team</div>
+                <div className="text-[9px] font-medium text-slate-400">{currentWorkflowLevel < 3 ? 'Locked' : 'Architecture'}</div>
               </div>
+              {currentWorkflowLevel < 3 && (
+                <span className="text-[8px] font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">🔒</span>
+              )}
+            </button>
+
+            {/* Current Level Indicator (small) */}
+            <div className="ml-auto flex items-center gap-1.5">
+              <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                currentWorkflowLevel === 1
+                  ? 'bg-amber-500'
+                  : currentWorkflowLevel === 2
+                  ? 'bg-blue-500'
+                  : 'bg-purple-500'
+              }`} />
+              <span className="text-[10px] font-semibold text-slate-400">
+                Active: L{currentWorkflowLevel}
+              </span>
             </div>
           </div>
+
+          {/* Tab Content Area */}
+          <div className="p-6 space-y-5">
 
           {/* ======================================================== */}
           {/* LEVEL 1: LEAD MANAGER INTAKE & BASIC INFORMATION          */}
           {/* ======================================================== */}
+          {activeLevel === 1 && (
           <div className="rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50/50 to-orange-50/30 p-4 space-y-3.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1101,15 +1340,35 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                     <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Mobile Number *
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setIsDialerOpen(true)}
-                      className="inline-flex items-center gap-1 text-[10px] font-bold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 px-2 py-0.5 rounded border border-orange-200 transition-all active:scale-95 cursor-pointer shadow-2xs"
-                      title="Launch In-App Web Dialer to call client"
-                    >
-                      <PhoneCall className="w-2.5 h-2.5" />
-                      <span>Live Call</span>
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setCallModalPlatform('twilio')}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 px-2 py-0.5 rounded border border-rose-200 transition-all active:scale-95 cursor-pointer shadow-2xs"
+                        title="Click-to-Call via Twilio"
+                      >
+                        <Phone className="w-2.5 h-2.5" />
+                        <span>Twilio</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCallModalPlatform('gmeet')}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200 transition-all active:scale-95 cursor-pointer shadow-2xs"
+                        title="Open Google Meet call details"
+                      >
+                        <Video className="w-2.5 h-2.5" />
+                        <span>GMeet</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCallModalPlatform('teams')}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded border border-indigo-200 transition-all active:scale-95 cursor-pointer shadow-2xs"
+                        title="Open Microsoft Teams call details"
+                      >
+                        <PhoneCall className="w-2.5 h-2.5" />
+                        <span>Teams</span>
+                      </button>
+                    </div>
                   </div>
                   <div className="relative">
                     <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
@@ -1243,12 +1502,32 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setIsDialerOpen(true)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
-                      title="Launch In-App Web Dialer to call client directly"
+                      onClick={() => setCallModalPlatform('twilio')}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+                      title="Click-to-Call via Twilio"
                     >
-                      <PhoneCall className="w-3.5 h-3.5 text-emerald-100" />
-                      <span>📞 Start Live Call</span>
+                      <Phone className="w-3.5 h-3.5 text-rose-100" />
+                      <span>Twilio Call</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setCallModalPlatform('gmeet')}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+                      title="Open Google Meet call details"
+                    >
+                      <Video className="w-3.5 h-3.5 text-emerald-100" />
+                      <span>Google Meet</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setCallModalPlatform('teams')}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+                      title="Open Microsoft Teams call details"
+                    >
+                      <PhoneCall className="w-3.5 h-3.5 text-indigo-100" />
+                      <span>Teams</span>
                     </button>
 
                     <button
@@ -1283,6 +1562,49 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                       <span className="text-[9px] font-bold text-orange-700 bg-orange-100 px-2 py-0.5 rounded-full border border-orange-200">
                         Gemini AI Parser
                       </span>
+                    </div>
+
+                    {/* Upload Teams Transcript File (.docx, .doc, .vtt, .txt) */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-white/90 border border-dashed border-orange-300 rounded-lg px-3 py-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <UploadCloud className="w-4 h-4 text-orange-500 shrink-0" />
+                        <div className="text-[11px] text-slate-700 truncate">
+                          {uploadedTranscriptName ? (
+                            <span className="font-semibold text-emerald-700">
+                              ✓ Loaded: {uploadedTranscriptName}
+                            </span>
+                          ) : (
+                            <span>
+                              Upload Microsoft Teams transcript (<strong>.docx</strong>, <strong>.doc</strong>, <strong>.vtt</strong>, <strong>.txt</strong>)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <input
+                        ref={transcriptFileInputRef}
+                        type="file"
+                        accept=".docx,.doc,.vtt,.srt,.txt"
+                        onChange={handleTranscriptFileUpload}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => transcriptFileInputRef.current?.click()}
+                        disabled={isParsingTranscriptFile || isExtractingTranscript}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-orange-100 hover:bg-orange-200 text-orange-800 border border-orange-300 rounded-md text-[11px] font-bold transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        {isParsingTranscriptFile ? (
+                          <>
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                            <span>Reading File...</span>
+                          </>
+                        ) : (
+                          <>
+                            <UploadCloud className="w-3 h-3" />
+                            <span>Upload Transcript Doc</span>
+                          </>
+                        )}
+                      </button>
                     </div>
 
                     {/* Textarea for transcript */}
@@ -1668,8 +1990,13 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                   </div>
 
                   <div className="text-[10px] text-slate-600 italic bg-slate-50 p-1.5 rounded border border-slate-100 leading-tight">
-                    {conversionAnalysisVal ||
-                      `High conversion probability of ${conversionProbVal}% based on verified budget of ${budgetVal} and ${timelineVal} timeline.`}
+                    {conversionAnalysisVal
+                      ? conversionAnalysisVal
+                      : conversionProbVal > 0
+                      ? `Estimated conversion probability of ${conversionProbVal}% based on ${
+                          budgetVal ? `budget of ${budgetVal}` : 'captured scope'
+                        } and ${timelineVal ? `${timelineVal} timeline` : 'discovery details'}.`
+                      : "Pending call discovery evaluation. Enter client call details and click 'Generate AI Rating from Call' to calculate dynamic scores."}
                   </div>
                 </div>
               </div>
@@ -1769,11 +2096,12 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* ======================================================== */}
           {/* LEVEL 2: SALES TEAM DISCOVERY & QUALIFICATION             */}
           {/* ======================================================== */}
-          {currentWorkflowLevel >= 2 && (
+          {activeLevel === 2 && (
             <div className="rounded-xl border border-blue-200 bg-gradient-to-br from-blue-50/50 to-indigo-50/30 p-4 space-y-3.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1876,6 +2204,21 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                 </div>
               </div>
 
+              {/* PRE-INTEGRATION TEAM EVALUATION & METRICS ACCORDION */}
+              <Level2PreIntegrationAccordion
+                lead={lead}
+                budgetVal={budgetVal}
+                timelineVal={timelineVal}
+                callDiscussionVal={callDiscussionVal}
+                qualityRatingVal={qualityRatingVal}
+                ratingBreakdownVal={ratingBreakdownVal}
+                evaluation={level2Evaluation}
+                onChangeEvaluation={setLevel2Evaluation}
+                onSaveEvaluation={handleSaveLevel2Evaluation}
+                isSaving={isSavingLevel2Eval}
+                saveSuccess={level2EvalSaveSuccess}
+              />
+
               {/* LEVEL 1 HAND-OFF: CALL DISCUSSION & CLIENT BASIC METRICS */}
               <div className="bg-white rounded-xl p-3.5 border border-blue-200/90 shadow-2xs space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
@@ -1966,18 +2309,20 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                   </div>
                 )}
 
-                {/* Manual Reassign dropdown */}
-                <select
-                  value={currentManager || lead.manager}
-                  onChange={(e) => setCurrentManager(e.target.value)}
-                  className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-blue-400"
-                >
-                  {managers.map((m) => (
-                    <option key={m.id} value={m.name}>
-                      {m.roleLevel === 2 ? `💼 (L2) ${m.name}` : m.name} ({m.activeLeads}/{m.maxCapacity})
-                    </option>
-                  ))}
-                </select>
+                {/* Manual Reassign dropdown (Admin only) */}
+                {currentUser?.userRole === 'admin' && (
+                  <select
+                    value={currentManager || lead.manager}
+                    onChange={(e) => setCurrentManager(e.target.value)}
+                    className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-blue-400"
+                  >
+                    {managers.map((m) => (
+                      <option key={m.id} value={m.name}>
+                        {m.roleLevel === 2 ? `💼 (L2) ${m.name}` : m.name} ({m.activeLeads}/{m.maxCapacity})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               {/* Action to Escalate to Level 3 (Technical Team) */}
@@ -2019,7 +2364,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
           {/* ======================================================== */}
           {/* LEVEL 3: TECHNICAL TEAM ARCHITECTURE & SCOPING            */}
           {/* ======================================================== */}
-          {currentWorkflowLevel === 3 && (
+          {activeLevel === 3 && (
             <div className="rounded-xl border border-purple-200 bg-gradient-to-br from-purple-50/50 to-indigo-50/30 p-4 space-y-3.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -2113,6 +2458,101 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                     className="w-full text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2 focus:outline-none focus:ring-1 focus:ring-purple-400"
                   />
                 </div>
+
+                {/* Technical Documents Upload & Viewer */}
+                <div className="sm:col-span-2 pt-2 border-t border-purple-100 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-purple-900 block">
+                        Technical Architecture Documents
+                      </label>
+                      <span className="text-[10px] text-slate-500">
+                        Upload specs, architecture diagrams, PDFs, or Word docs (max 5 MB each)
+                      </span>
+                    </div>
+                    <input
+                      ref={techDocInputRef}
+                      type="file"
+                      multiple
+                      accept=".pdf,.doc,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.xlsx,.csv,.pptx"
+                      onChange={handleTechDocUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => techDocInputRef.current?.click()}
+                      disabled={isUploadingTechDoc}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-100 hover:bg-purple-200 text-purple-800 border border-purple-300 rounded-lg text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isUploadingTechDoc ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Uploading...</span>
+                        </>
+                      ) : (
+                        <>
+                          <UploadCloud className="w-3.5 h-3.5" />
+                          <span>Upload Technical Doc</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {techDocuments.length === 0 ? (
+                    <div className="text-[11px] text-slate-400 bg-slate-50/80 border border-dashed border-slate-200 rounded-lg px-3 py-3 text-center">
+                      No technical documents uploaded yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {techDocuments.map((doc) => (
+                        <div
+                          key={doc.id}
+                          className="flex items-center justify-between gap-2 bg-purple-50/50 border border-purple-200/80 rounded-lg px-3 py-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileText className="w-4 h-4 text-purple-600 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-800 truncate">
+                                {doc.name}
+                              </div>
+                              <div className="text-[10px] text-slate-500">
+                                {formatFileSize(doc.size)} • {doc.uploadedBy || 'Tech Team'} •{' '}
+                                {new Date(doc.uploadedAt).toLocaleDateString()}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewTechDoc(doc)}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold text-purple-700 bg-white hover:bg-purple-100 border border-purple-200 rounded-md transition-colors cursor-pointer"
+                              title="View document"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>View</span>
+                            </button>
+                            <a
+                              href={doc.dataUrl}
+                              download={doc.name}
+                              className="p-1.5 text-slate-500 hover:text-purple-700 hover:bg-white rounded-md transition-colors"
+                              title="Download document"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTechDoc(doc.id)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                              title="Remove document"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center justify-between">
@@ -2159,28 +2599,42 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                       Discovery Call & Client Meetings
                     </h3>
                     {scheduledCall ? (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1 ${
-                          scheduledCall.status === 'Completed'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-orange-50 text-orange-700 border-orange-200'
-                        }`}
-                      >
-                        {scheduledCall.status === 'Completed' ? (
-                          <>
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            <span>Completed</span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
-                            <span>Scheduled</span>
-                          </>
-                        )}
-                      </span>
+                      <>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border flex items-center gap-1 ${
+                            scheduledCall.status === 'Completed'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-orange-50 text-orange-700 border-orange-200'
+                          }`}
+                        >
+                          {scheduledCall.status === 'Completed' ? (
+                            <>
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              <span>Completed</span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
+                              <span>Scheduled</span>
+                            </>
+                          )}
+                        </span>
+                        {scheduledCall.status !== 'Completed' &&
+                          scheduledCall.status !== 'Cancelled' && (
+                            isWithinReminderWindow(scheduledCall, 30) ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-300 animate-pulse">
+                                ⏰ Starting in {getMinutesUntilCall(scheduledCall)} min
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                🔔 30m reminder set
+                              </span>
+                            )
+                          )}
+                      </>
                     ) : (
                       <span className="text-[10px] font-medium text-slate-400">
-                        No call booked
+                        No call booked • 30m reminder auto-enabled
                       </span>
                     )}
                   </div>
@@ -2410,6 +2864,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
               </div>
             )}
           </div>
+          </div>
         </div>
 
         {/* ======================================================== */}
@@ -2472,26 +2927,97 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         </div>
       </div>
 
-      {/* Live In-App Calling Hub & Softphone Web Dialer */}
-      <LiveCallHub
-        isOpen={isDialerOpen}
-        onClose={() => setIsDialerOpen(false)}
-        lead={lead}
-        onCallLogged={(leadId, callDetails) => {
-          setScheduledCall({
-            date: callDetails.date,
-            time: callDetails.time,
-            type: 'Web Dialer',
-            status: 'Completed',
-            notes: callDetails.notes,
-            duration: callDetails.duration,
-          });
+      <CallConnectModal
+        isOpen={Boolean(callModalPlatform)}
+        onClose={() => setCallModalPlatform(null)}
+        lead={{
+          ...lead,
+          customer: customerName || lead.customer,
+          company: companyName || lead.company,
+          email: emailVal || lead.email,
+          phone: phoneVal || lead.phone,
         }}
-        onSendToAITranscript={(callNotes) => {
-          setIsAutoFillerOpen(true);
-          handleExtractTranscript(callNotes);
-        }}
+        initialPlatform={callModalPlatform || 'gmeet'}
       />
+
+      {/* Technical Document Viewer Modal */}
+      {previewTechDoc && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
+          onClick={() => setPreviewTechDoc(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText className="w-4 h-4 text-purple-600 shrink-0" />
+                <span className="text-xs font-bold text-slate-900 truncate">
+                  {previewTechDoc.name}
+                </span>
+                <span className="text-[10px] text-slate-500 shrink-0">
+                  ({formatFileSize(previewTechDoc.size)})
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewTechDoc.dataUrl}
+                  download={previewTechDoc.name}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTechDoc(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-auto p-4 bg-slate-100 flex items-center justify-center min-h-[360px]">
+              {previewTechDoc.mimeType.startsWith('image/') ? (
+                <img
+                  src={previewTechDoc.dataUrl}
+                  alt={previewTechDoc.name}
+                  className="max-w-full max-h-[70vh] rounded-lg shadow-sm object-contain"
+                />
+              ) : previewTechDoc.mimeType === 'application/pdf' ||
+                previewTechDoc.name.toLowerCase().endsWith('.pdf') ? (
+                <iframe
+                  src={previewTechDoc.dataUrl}
+                  title={previewTechDoc.name}
+                  className="w-full h-[70vh] rounded-lg border border-slate-200 bg-white"
+                />
+              ) : (
+                <div className="text-center space-y-3 p-6 bg-white rounded-xl border border-slate-200 max-w-md">
+                  <FileText className="w-10 h-10 text-purple-500 mx-auto" />
+                  <div>
+                    <div className="text-sm font-bold text-slate-800">
+                      {previewTechDoc.name}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Inline preview is available for PDFs and images. Click Download to open this file in your local app.
+                    </p>
+                  </div>
+                  <a
+                    href={previewTechDoc.dataUrl}
+                    download={previewTechDoc.name}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-lg text-xs font-bold transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download {previewTechDoc.name}</span>
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

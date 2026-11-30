@@ -7,6 +7,7 @@ import {
   Sparkles,
   Calendar,
   PhoneCall,
+  Video,
   Eye,
   Trash2,
   AlertTriangle,
@@ -17,7 +18,7 @@ import {
 import { Lead, LeadStatus, Manager } from '@/types';
 import { UserMetricHoverCard } from '@/components/UserMetricHoverCard';
 import { downloadBRDDocument } from '@/lib/brdGenerator';
-import { LiveCallHub } from '@/components/LiveCallHub';
+import { CallConnectModal, CallPlatform } from '@/components/CallConnectModal';
 
 interface LeadsTableProps {
   leads: Lead[];
@@ -28,6 +29,7 @@ interface LeadsTableProps {
   onActionMenu?: (lead: Lead, e: React.MouseEvent) => void;
   onDeleteLead?: (id: string) => Promise<void> | void;
   managers?: Manager[];
+  viewMode?: 'list' | 'grid';
 }
 
 export const LeadsTable: React.FC<LeadsTableProps> = ({
@@ -39,11 +41,12 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
   onActionMenu,
   onDeleteLead,
   managers = [],
+  viewMode = 'list',
 }) => {
   const [openMenuLeadId, setOpenMenuLeadId] = useState<string | null>(null);
   const [leadToDelete, setLeadToDelete] = useState<Lead | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [dialerLead, setDialerLead] = useState<Lead | null>(null);
+  const [callModalState, setCallModalState] = useState<{ lead: Lead; platform: CallPlatform } | null>(null);
 
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
@@ -171,6 +174,170 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
 
   return (
     <div className="w-full overflow-x-auto bg-white min-h-[360px]">
+      {viewMode === 'grid' ? (
+        <div className="p-6 bg-slate-50/40">
+          {leads.length > 0 && (
+            <div className="flex items-center justify-between mb-4">
+              <button
+                type="button"
+                onClick={onSelectAll}
+                className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                <span
+                  className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${
+                    allSelected
+                      ? 'bg-[#ff6937] border-[#ff6937] text-white'
+                      : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  {allSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                </span>
+                <span>{allSelected ? 'Deselect All' : 'Select All Leads'}</span>
+              </button>
+              <span className="text-[11px] font-medium text-slate-400">
+                Showing {leads.length} {leads.length === 1 ? 'lead' : 'leads'}
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {leads.map((lead) => {
+              const isSelected = selectedIds.includes(lead.id);
+              const assignedMgr = managers.find(
+                (m) =>
+                  m.name.toLowerCase() === lead.manager?.toLowerCase() ||
+                  m.id === lead.managerId
+              );
+
+              return (
+                <div
+                  key={lead.id}
+                  onClick={() => onLeadClick(lead)}
+                  className={`group bg-white rounded-xl border p-4 shadow-2xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-3 ${
+                    isSelected
+                      ? 'border-orange-400 ring-1 ring-orange-300 bg-[#fffaf6]'
+                      : 'border-slate-200/90 hover:border-orange-200'
+                  }`}
+                >
+                  {/* Card Top: Checkbox, Customer, Company, Status */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleSelect(lead.id);
+                        }}
+                        className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                          isSelected
+                            ? 'bg-[#ff6937] border-[#ff6937] text-white'
+                            : 'border-slate-300 group-hover:border-slate-400'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                      </button>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <h4 className="text-sm font-bold text-slate-900 truncate">
+                            {lead.customer}
+                          </h4>
+                          {lead.aiInsights?.autoAssigned && (
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-orange-400 shrink-0"
+                              title="AI Auto-Assigned"
+                            />
+                          )}
+                        </div>
+                        <p className="text-xs font-medium text-slate-600 truncate">
+                          {lead.company}
+                        </p>
+                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {lead.email}
+                        </p>
+                      </div>
+                    </div>
+                    {renderStatusBadge(lead.status)}
+                  </div>
+
+                  {/* Card Middle: Workflow Stage, Score, Scheduled Call */}
+                  <div className="space-y-2 pt-1 border-t border-slate-100">
+                    <div className="flex items-center justify-between gap-2">
+                      {renderWorkflowBadge(lead.workflowLevel || 1)}
+                      {renderScoreBars(lead.score)}
+                    </div>
+                    {lead.scheduledCall && lead.scheduledCall.status === 'Scheduled' && (
+                      <div className="inline-flex items-center gap-1 text-[10px] font-semibold text-orange-600 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded-md">
+                        <Calendar className="w-2.5 h-2.5" />
+                        <span>{lead.scheduledCall.date} · {lead.scheduledCall.time}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Card Bottom: Manager, Created, Quick Actions */}
+                  <div
+                    className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {assignedMgr ? (
+                        <UserMetricHoverCard manager={assignedMgr} leads={leads}>
+                          <div className="inline-flex items-center gap-1.5 cursor-pointer hover:text-[#ff6937] transition-colors group/mgr min-w-0">
+                            <img
+                              src={
+                                assignedMgr.avatar ||
+                                `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                                  assignedMgr.name
+                                )}&background=ff6937&color=ffffff&bold=true`
+                              }
+                              alt={assignedMgr.name}
+                              className="w-5 h-5 rounded-full object-cover ring-1 ring-slate-200 group-hover/mgr:ring-[#ff6937] transition-all shrink-0"
+                            />
+                            <span className="group-hover/mgr:underline text-xs font-medium text-slate-700 truncate">
+                              {lead.manager}
+                            </span>
+                          </div>
+                        </UserMetricHoverCard>
+                      ) : (
+                        <span className="text-xs font-medium text-slate-600 truncate">
+                          {lead.manager}
+                        </span>
+                      )}
+                      <span className="text-[10px] text-slate-400 shrink-0">• {lead.created}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setCallModalState({ lead, platform: 'gmeet' })}
+                        className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                        title={`Google Meet call with ${lead.customer}`}
+                      >
+                        <Video className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCallModalState({ lead, platform: 'teams' })}
+                        className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+                        title={`Microsoft Teams call with ${lead.customer}`}
+                      >
+                        <PhoneCall className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLeadToDelete(lead)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                        title="Delete Lead"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
       <table className="w-full text-left border-collapse">
         <thead>
           <tr className="border-b border-[#ebeef2] text-[10px] font-bold text-slate-400 uppercase tracking-wider bg-white select-none">
@@ -340,10 +507,21 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setDialerLead(lead);
+                        setCallModalState({ lead, platform: 'gmeet' });
                       }}
                       className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                      title={`Call ${lead.customer} with In-App Web Dialer`}
+                      title={`Google Meet call with ${lead.customer}`}
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCallModalState({ lead, platform: 'teams' });
+                      }}
+                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+                      title={`Microsoft Teams call with ${lead.customer}`}
                     >
                       <PhoneCall className="w-3.5 h-3.5" />
                     </button>
@@ -375,17 +553,43 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
                           </span>
                         </div>
 
-                        {/* Live Call Option */}
+                        {/* Twilio Click-to-Call Option */}
                         <button
                           type="button"
                           onClick={() => {
                             setOpenMenuLeadId(null);
-                            setDialerLead(lead);
+                            setCallModalState({ lead, platform: 'twilio' });
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                        >
+                          <PhoneCall className="w-3.5 h-3.5 text-rose-600" />
+                          <span>Click to Call (Twilio)</span>
+                        </button>
+
+                        {/* Google Meet Option */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuLeadId(null);
+                            setCallModalState({ lead, platform: 'gmeet' });
                           }}
                           className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
                         >
-                          <PhoneCall className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>📞 Live Call Client</span>
+                          <Video className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Call on Google Meet</span>
+                        </button>
+
+                        {/* Microsoft Teams Option */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuLeadId(null);
+                            setCallModalState({ lead, platform: 'teams' });
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 transition-colors cursor-pointer"
+                        >
+                          <PhoneCall className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>Call on Microsoft Teams</span>
                         </button>
 
                         {/* View Details Option */}
@@ -452,6 +656,7 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
           })}
         </tbody>
       </table>
+      )}
 
       {leads.length === 0 && (
         <div className="text-center py-20 px-4 flex flex-col items-center justify-center">
@@ -514,14 +719,12 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({
         </div>
       )}
 
-      {/* In-App Live Dialer Softphone Hub */}
-      {dialerLead && (
-        <LiveCallHub
-          isOpen={Boolean(dialerLead)}
-          onClose={() => setDialerLead(null)}
-          lead={dialerLead}
-        />
-      )}
+      <CallConnectModal
+        isOpen={Boolean(callModalState)}
+        onClose={() => setCallModalState(null)}
+        lead={callModalState?.lead || null}
+        initialPlatform={callModalState?.platform || 'gmeet'}
+      />
     </div>
   );
 };

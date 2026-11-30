@@ -24,6 +24,11 @@ import {
 import { Lead, Manager } from '@/types';
 import { EmbedSnippetModal } from './EmbedSnippetModal';
 import { UserMetricHoverCard } from './UserMetricHoverCard';
+import {
+  isWithinReminderWindow,
+  getMinutesUntilCall,
+  getReminderKey,
+} from '@/lib/callReminder';
 
 interface HeaderProps {
   totalCount: number;
@@ -84,6 +89,23 @@ export const Header: React.FC<HeaderProps> = ({
       return;
     }
 
+    const reminderItems: NotificationItem[] = [];
+    for (const l of leads) {
+      if (l.scheduledCall && isWithinReminderWindow(l.scheduledCall, 30)) {
+        const mins = getMinutesUntilCall(l.scheduledCall) ?? 0;
+        const reminderId = getReminderKey(l.id, l.scheduledCall);
+        reminderItems.push({
+          id: reminderId,
+          title: `⏰ Call in ${mins} min: ${l.customer}`,
+          description: `${l.company} • Scheduled at ${l.scheduledCall.time} via ${l.scheduledCall.type || 'Phone'}`,
+          time: mins === 0 ? 'Starting now' : `In ${mins}m`,
+          unread: !readNotifIds.includes(reminderId),
+          type: 'meeting',
+          leadRef: l,
+        });
+      }
+    }
+
     const items: NotificationItem[] = leads.slice(0, 20).map((l) => {
       let type: 'ai' | 'lead' | 'meeting' | 'system' = 'lead';
       let title = `New Lead: ${l.customer}`;
@@ -118,7 +140,7 @@ export const Header: React.FC<HeaderProps> = ({
       };
     });
 
-    setNotifications(items);
+    setNotifications([...reminderItems, ...items]);
   }, [leads, readNotifIds]);
 
   const popoverRef = useRef<HTMLDivElement>(null);
