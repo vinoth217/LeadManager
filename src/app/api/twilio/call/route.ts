@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 const DEFAULT_FROM_NUMBER = '+17372508034';
-const DEFAULT_VOICE_URL = 'https://webhooks.twilio.com/v1/Voice/Template/voice_auto_response';
+const DEFAULT_VOICE_URL = 'https://webhooks.twilio.com/v1/Voice/Template/voice_speech_recognition';
 
 function getTwilioConfig() {
   const accountSid = (process.env.TWILIO_ACCOUNT_SID || '').trim();
@@ -93,7 +93,7 @@ export async function POST(request: Request) {
     const numberB = normalizePhone(String(body.numberB || body.to || ''));
     const numberA = normalizePhone(String(body.numberA || body.agentPhone || ''));
     const leadName = String(body.leadName || 'Client').trim();
-    const recordCall = body.record !== false;
+    const recordCall = body.record === true;
 
     if (!numberB) {
       return NextResponse.json(

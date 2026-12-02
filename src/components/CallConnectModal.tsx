@@ -19,6 +19,7 @@ import {
   MicOff,
   PhoneOff,
   Headphones,
+  Info,
 } from 'lucide-react';
 import { Device, Call } from '@twilio/voice-sdk';
 import { Lead } from '@/types';
@@ -46,7 +47,7 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
   initialPlatform = 'twilio',
 }) => {
   const [selectedPlatform, setSelectedPlatform] = useState<CallPlatform>(initialPlatform);
-  const [twilioMode, setTwilioMode] = useState<TwilioMode>('browser');
+  const [twilioMode, setTwilioMode] = useState<TwilioMode>('bridge');
   const [copiedField, setCopiedField] = useState<'email' | 'phone' | null>(null);
 
   // Shared client phone number
@@ -64,8 +65,9 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
   const [browserError, setBrowserError] = useState<string | null>(null);
 
   // 2-Number Phone Bridge State
-  const [fromNumber, setFromNumber] = useState('');
+  const [fromNumber, setFromNumber] = useState('+17372508034');
   const [agentPhone, setAgentPhone] = useState('');
+  const [showAgentBridge, setShowAgentBridge] = useState(false);
   const [isCallingTwilio, setIsCallingTwilio] = useState(false);
   const [callSid, setCallSid] = useState<string | null>(null);
   const [callStatus, setCallStatus] = useState<string | null>(null);
@@ -100,6 +102,8 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
     }
 
     setToNumber(lead.phone || '');
+    setAgentPhone('');
+    setShowAgentBridge(false);
     setCallSid(null);
     setCallStatus(null);
     setCallError(null);
@@ -108,9 +112,8 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
 
     if (typeof window !== 'undefined') {
       const savedFrom = localStorage.getItem('twilio_from_number') || '';
-      const savedAgent = localStorage.getItem('twilio_agent_phone') || '';
       if (savedFrom) setFromNumber(savedFrom);
-      if (savedAgent) setAgentPhone(savedAgent);
+      localStorage.removeItem('twilio_agent_phone');
     }
 
     // Fetch default Twilio Caller ID
@@ -294,7 +297,6 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
 
     if (typeof window !== 'undefined') {
       if (fromNumber.trim()) localStorage.setItem('twilio_from_number', fromNumber.trim());
-      if (agentPhone.trim()) localStorage.setItem('twilio_agent_phone', agentPhone.trim());
     }
 
     setIsCallingTwilio(true);
@@ -303,10 +305,10 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          numberA: agentPhone.trim() || undefined,
+          numberA: showAgentBridge && agentPhone.trim() ? agentPhone.trim() : undefined,
           numberB: toNumber.trim(),
           from: fromNumber.trim() || undefined,
-          record: true,
+          record: false,
           leadName: lead.customer,
           company: lead.company,
           leadId: lead.id,
@@ -501,8 +503,20 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
           {/* Selected Platform Action Box */}
           {selectedPlatform === 'twilio' ? (
             <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-3">
-              {/* Sub-mode Toggle: Browser Mic vs 2-Number Phone Bridge */}
+              {/* Sub-mode Toggle: Twilio API Call (Default) vs Browser Mic */}
               <div className="grid grid-cols-2 gap-1 bg-rose-100/70 p-1 rounded-lg border border-rose-200/80">
+                <button
+                  type="button"
+                  onClick={() => setTwilioMode('bridge')}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                    twilioMode === 'bridge'
+                      ? 'bg-white text-rose-800 shadow-2xs'
+                      : 'text-rose-700/80 hover:text-rose-950'
+                  }`}
+                >
+                  <PhoneCall className="w-3.5 h-3.5" />
+                  <span>Twilio API Call</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setTwilioMode('browser')}
@@ -514,18 +528,6 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
                 >
                   <Headphones className="w-3.5 h-3.5" />
                   <span>Browser Mic &amp; Speaker</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTwilioMode('bridge')}
-                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
-                    twilioMode === 'bridge'
-                      ? 'bg-white text-rose-800 shadow-2xs'
-                      : 'text-rose-700/80 hover:text-rose-950'
-                  }`}
-                >
-                  <PhoneCall className="w-3.5 h-3.5" />
-                  <span>Phone Bridge (2-No.)</span>
                 </button>
               </div>
 
@@ -650,52 +652,83 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <p className="text-[11px] text-rose-900/75 leading-relaxed">
-                    Twilio calls <strong>Your Phone (Number A)</strong> first, then bridges you live to{' '}
-                    <strong>{lead.customer} (Number B)</strong> with call recording enabled.
-                  </p>
+                <div className="space-y-3 bg-white rounded-xl p-3.5 border border-slate-200/90">
+                  <div className="text-sm font-semibold text-slate-700">
+                    Set up call
+                  </div>
 
-                  <div className="space-y-2 text-xs">
-                    <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-                        Your Phone — Number A (Calls You First)
-                      </label>
-                      <input
-                        type="tel"
-                        value={agentPhone}
-                        onChange={(e) => setAgentPhone(e.target.value)}
-                        placeholder="+91 9876543210 (enter your mobile to speak live)"
-                        className="w-full bg-white border border-rose-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-rose-400"
-                      />
-                    </div>
+                  {/* To */}
+                  <div className="space-y-1">
+                    <label
+                      className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"
+                      title="Destination phone number in E.164 format (e.g. +919600142372)"
+                    >
+                      <span>To</span>
+                      <Info className="w-3.5 h-3.5 text-blue-600" />
+                    </label>
+                    <input
+                      type="tel"
+                      list="twilio-to-options"
+                      value={toNumber}
+                      onChange={(e) => setToNumber(e.target.value)}
+                      placeholder="+919600142372"
+                      className="w-full bg-white border border-blue-500 rounded-lg px-3 py-2 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    />
+                    <datalist id="twilio-to-options">
+                      {lead.phone && <option value={lead.phone} />}
+                      <option value="+919600142372" />
+                    </datalist>
+                  </div>
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-                          Client Phone — Number B *
-                        </label>
+                  {/* From */}
+                  <div className="space-y-1">
+                    <label
+                      className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"
+                      title="Twilio Caller ID number"
+                    >
+                      <span>From</span>
+                      <Info className="w-3.5 h-3.5 text-blue-600" />
+                    </label>
+                    <input
+                      type="tel"
+                      value={fromNumber}
+                      onChange={(e) => setFromNumber(e.target.value)}
+                      placeholder="+17372508034"
+                      className="w-full bg-slate-100 border border-slate-200/80 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    />
+                  </div>
+
+                  {/* Optional Agent Phone Bridge Toggle */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAgentBridge((prev) => {
+                          const next = !prev;
+                          if (!next) {
+                            setAgentPhone('');
+                            if (typeof window !== 'undefined') {
+                              localStorage.removeItem('twilio_agent_phone');
+                            }
+                          }
+                          return next;
+                        });
+                      }}
+                      className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                    >
+                      {showAgentBridge ? '− Hide Agent Bridge Number' : '+ Add Agent Phone to Bridge Live (Optional)'}
+                    </button>
+                    {showAgentBridge && (
+                      <div className="mt-1.5">
                         <input
                           type="tel"
-                          value={toNumber}
-                          onChange={(e) => setToNumber(e.target.value)}
-                          placeholder="+91 9600142372"
-                          className="w-full bg-white border border-rose-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-rose-400"
+                          value={agentPhone}
+                          onChange={(e) => setAgentPhone(e.target.value)}
+                          placeholder="+91 9876543210 (calls your phone first, then bridges)"
+                          className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
                         />
                       </div>
-                      <div>
-                        <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-                          Twilio Caller ID (From)
-                        </label>
-                        <input
-                          type="tel"
-                          value={fromNumber}
-                          onChange={(e) => setFromNumber(e.target.value)}
-                          placeholder="+17372508034"
-                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-rose-400"
-                        />
-                      </div>
-                    </div>
+                    )}
                   </div>
 
                   {callError && (

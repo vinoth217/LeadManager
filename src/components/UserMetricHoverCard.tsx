@@ -19,6 +19,7 @@ import {
   Sparkles,
   MapPin,
   Mail,
+  X,
 } from 'lucide-react';
 import { Manager, Lead } from '@/types';
 
@@ -27,6 +28,7 @@ interface UserMetricHoverCardProps {
   leads?: Lead[];
   children: React.ReactNode;
   align?: 'auto' | 'top' | 'bottom';
+  mode?: 'hover' | 'modal';
   className?: string;
 }
 
@@ -137,6 +139,7 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
   leads = [],
   children,
   align = 'auto',
+  mode = 'hover',
   className = '',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -220,20 +223,20 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
     setCoords({ top, left, placement });
   }, [align]);
 
-  // Recalculate accurately once card mounts and DOM layout is known
+  // Recalculate accurately once card mounts and DOM layout is known (hover mode only)
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && mode === 'hover') {
       calculatePosition();
       const frame = requestAnimationFrame(() => {
         calculatePosition();
       });
       return () => cancelAnimationFrame(frame);
     }
-  }, [isOpen, calculatePosition]);
+  }, [isOpen, mode, calculatePosition]);
 
-  // Reposition on window resize or external scroll (ignore scrolling inside the popover itself)
+  // Reposition on window resize or external scroll (hover mode only)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || mode !== 'hover') return;
     const handleScrollOrResize = (e: Event) => {
       if (
         hoverCardRef.current &&
@@ -250,7 +253,17 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
       window.removeEventListener('scroll', handleScrollOrResize, true);
       window.removeEventListener('resize', handleScrollOrResize);
     };
-  }, [isOpen, calculatePosition]);
+  }, [isOpen, mode, calculatePosition]);
+
+  // Close modal on Escape key (modal mode only)
+  useEffect(() => {
+    if (!isOpen || mode !== 'modal') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, mode]);
 
   const handleMouseEnter = () => {
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
@@ -278,7 +291,7 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
 
   // Safety check: ensure popover always closes quickly when cursor moves outside both trigger and card
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || mode !== 'hover') return;
 
     const isInsideRect = (rect: DOMRect | undefined, x: number, y: number, pad: number) => {
       if (!rect) return false;
@@ -313,7 +326,7 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
     return () => {
       document.removeEventListener('pointermove', handlePointerMove);
     };
-  }, [isOpen]);
+  }, [isOpen, mode]);
 
   const metrics = computeUserMetrics(manager, leads);
   const isOutOfOffice = manager.status === 'Out of Office';
@@ -322,33 +335,29 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
     manager.name || 'User'
   )}&background=${manager.userRole === 'admin' ? '0f172a' : 'ff6937'}&color=ffffff&bold=true&size=128`;
 
-  return (
-    <>
-      <div
-        ref={triggerRef}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-        className={`inline-block ${className}`}
-      >
-        {children}
-      </div>
-
-      {mounted &&
-        isOpen &&
-        createPortal(
-          <div
-            ref={hoverCardRef}
-            onMouseEnter={handleCardMouseEnter}
-            onMouseLeave={handleMouseLeave}
-            style={{
+  const cardContent = (
+    <div
+      ref={hoverCardRef}
+      onMouseEnter={mode === 'hover' ? handleCardMouseEnter : undefined}
+      onMouseLeave={mode === 'hover' ? handleMouseLeave : undefined}
+      onClick={mode === 'modal' ? (e) => e.stopPropagation() : undefined}
+      style={
+        mode === 'hover'
+          ? {
               position: 'fixed',
               top: `${coords.top}px`,
               left: `${coords.left}px`,
               maxHeight: `calc(100vh - ${Math.max(coords.top, 12) + 16}px)`,
               zIndex: 99999,
-            }}
-            className="w-[320px] flex flex-col bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150 transition-all font-sans select-none"
-          >
+            }
+          : undefined
+      }
+      className={`${
+        mode === 'modal'
+          ? 'w-full max-w-md max-h-[88vh] select-text'
+          : 'w-[320px] select-none'
+      } flex flex-col bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150 transition-all font-sans`}
+    >
             {/* Top Accent Gradient Line */}
             <div
               className={`h-1 w-full shrink-0 ${
@@ -409,38 +418,51 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
                   </div>
                 </div>
 
-                {/* Role Level Badge */}
-                <div className="shrink-0 text-right">
-                  {metrics.isAdmin ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-slate-900 text-white shadow-2xs">
-                      <Shield className="w-2.5 h-2.5 text-[#ff6937]" />
-                      <span>Admin</span>
-                    </span>
-                  ) : metrics.isL1 ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-300 shadow-2xs">
-                      <Zap className="w-2.5 h-2.5 text-amber-600" />
-                      <span>Level 1</span>
-                    </span>
-                  ) : metrics.isL2 ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-blue-50 text-blue-800 border border-blue-300 shadow-2xs">
-                      <Briefcase className="w-2.5 h-2.5 text-blue-600" />
-                      <span>Level 2</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-purple-50 text-purple-800 border border-purple-300 shadow-2xs">
-                      <Wrench className="w-2.5 h-2.5 text-purple-600" />
-                      <span>Level 3</span>
-                    </span>
-                  )}
-                  <div className="text-[9px] text-slate-500 font-semibold mt-0.5">
-                    {metrics.isAdmin
-                      ? 'Full Governance'
-                      : metrics.isL1
-                      ? 'Lead Intake'
-                      : metrics.isL2
-                      ? 'Sales Qualified'
-                      : 'Tech Scoping'}
+                {/* Role Level Badge & Modal Close */}
+                <div className="shrink-0 text-right flex items-start gap-2">
+                  <div>
+                    {metrics.isAdmin ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-slate-900 text-white shadow-2xs">
+                        <Shield className="w-2.5 h-2.5 text-[#ff6937]" />
+                        <span>Admin</span>
+                      </span>
+                    ) : metrics.isL1 ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-300 shadow-2xs">
+                        <Zap className="w-2.5 h-2.5 text-amber-600" />
+                        <span>Level 1</span>
+                      </span>
+                    ) : metrics.isL2 ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-blue-50 text-blue-800 border border-blue-300 shadow-2xs">
+                        <Briefcase className="w-2.5 h-2.5 text-blue-600" />
+                        <span>Level 2</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-purple-50 text-purple-800 border border-purple-300 shadow-2xs">
+                        <Wrench className="w-2.5 h-2.5 text-purple-600" />
+                        <span>Level 3</span>
+                      </span>
+                    )}
+                    <div className="text-[9px] text-slate-500 font-semibold mt-0.5">
+                      {metrics.isAdmin
+                        ? 'Full Governance'
+                        : metrics.isL1
+                        ? 'Lead Intake'
+                        : metrics.isL2
+                        ? 'Sales Qualified'
+                        : 'Tech Scoping'}
+                    </div>
                   </div>
+
+                  {mode === 'modal' && (
+                    <button
+                      type="button"
+                      onClick={() => setIsOpen(false)}
+                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                      aria-label="Close user metrics"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -651,7 +673,35 @@ export const UserMetricHoverCard: React.FC<UserMetricHoverCardProps> = ({
                 {manager.joinedDate || 'Active 2024'}
               </span>
             </div>
-          </div>,
+          </div>
+  );
+
+  return (
+    <>
+      <div
+        ref={triggerRef}
+        onMouseEnter={mode === 'hover' ? handleMouseEnter : undefined}
+        onMouseLeave={mode === 'hover' ? handleMouseLeave : undefined}
+        onClick={mode === 'modal' ? () => setIsOpen(true) : undefined}
+        className={`inline-block ${className}`}
+      >
+        {children}
+      </div>
+
+      {mounted &&
+        isOpen &&
+        createPortal(
+          mode === 'modal' ? (
+            <div
+              onClick={() => setIsOpen(false)}
+              style={{ zIndex: 99999 }}
+              className="fixed inset-0 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150"
+            >
+              {cardContent}
+            </div>
+          ) : (
+            cardContent
+          ),
           document.body
         )}
     </>

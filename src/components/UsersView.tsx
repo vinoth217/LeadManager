@@ -515,9 +515,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
 
                 return (
                   <tr key={m.id} className="hover:bg-[#fcfdfd] transition-colors group">
-                    {/* User Avatar & Name */}
+                    {/* User Avatar & Name (Click to open metrics modal) */}
                     <td className="py-4 px-6">
-                      <UserMetricHoverCard manager={m} leads={leads}>
+                      <UserMetricHoverCard manager={m} leads={leads} mode="modal">
                         <div className="flex items-center gap-3 cursor-pointer group/user">
                           <div className="relative shrink-0">
                             <img
@@ -584,9 +584,9 @@ export const UsersView: React.FC<UsersViewProps> = ({
                       )}
                     </td>
 
-                    {/* Performance Metric (Hover to view full breakdown) */}
+                    {/* Performance Metric (Click to view full breakdown modal) */}
                     <td className="py-4 px-4">
-                      <UserMetricHoverCard manager={m} leads={leads}>
+                      <UserMetricHoverCard manager={m} leads={leads} mode="modal">
                         <div className="cursor-pointer group/metric">
                           {isAdmin ? (
                             <div className="space-y-0.5">
