@@ -136,13 +136,14 @@
       flex-direction: column;
       align-items: ${config.position === 'left' ? 'flex-start' : 'flex-end'};
       gap: 14px;
-      pointer-events: auto;
+      pointer-events: none;
       font-size: 14px;
       color: #1e293b;
     }
 
     /* Floating Circular Launcher Button */
     .ilw-launcher {
+      pointer-events: auto;
       width: 60px;
       height: 60px;
       border-radius: 50%;
@@ -240,15 +241,17 @@
       display: flex;
       flex-direction: column;
       opacity: 0;
+      visibility: hidden;
       transform: translateY(20px) scale(0.96);
       pointer-events: none;
-      transition: opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1), transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1), transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.24s;
       transform-origin: bottom ${config.position === 'left' ? 'left' : 'right'};
       max-height: calc(100vh - 100px);
     }
 
     .ilw-card.ilw-open {
       opacity: 1;
+      visibility: visible;
       transform: translateY(0) scale(1);
       pointer-events: auto;
     }
