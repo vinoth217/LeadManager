@@ -42,6 +42,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const [activePeriod, setActivePeriod] = useState<'Daily' | 'Monthly' | 'Yearly'>('Yearly');
   const [hoveredMonth, setHoveredMonth] = useState<MonthlyPipelineData | null>(null);
+  const [mousePos, setMousePos] = useState<{ x: number; y: number } | null>(null);
   const [taskSearch, setTaskSearch] = useState('');
 
   const currentYear = useMemo(() => new Date().getFullYear(), []);
@@ -428,7 +429,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             {/* Stacked Bars Container stretching full width */}
             <div
-              onMouseLeave={() => setHoveredMonth(null)}
+              onMouseLeave={() => {
+                setHoveredMonth(null);
+                setMousePos(null);
+              }}
               className="pl-12 pr-4 grid gap-2 sm:gap-3 md:gap-4 lg:gap-6 h-64 items-end relative z-10 pb-8 w-full"
               style={{
                 gridTemplateColumns: `repeat(${pipelineData.length}, minmax(0, 1fr))`,
@@ -458,8 +462,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 return (
                   <div
                     key={item.month}
-                    onMouseEnter={() => setHoveredMonth(item)}
-                    onClick={() => setHoveredMonth(item)}
+                    onMouseEnter={(e) => {
+                      setHoveredMonth(item);
+                      setMousePos({ x: e.clientX, y: e.clientY });
+                    }}
+                    onMouseMove={(e) => {
+                      if (hoveredMonth?.month !== item.month) setHoveredMonth(item);
+                      setMousePos({ x: e.clientX, y: e.clientY });
+                    }}
+                    onClick={(e) => {
+                      setHoveredMonth(item);
+                      setMousePos({ x: e.clientX, y: e.clientY });
+                    }}
                     className={`flex flex-col items-center h-full justify-end cursor-pointer group rounded-xl p-1 transition-all w-full relative ${
                       isSelected ? 'bg-orange-50/50 ring-1 ring-orange-200' : 'hover:bg-slate-50'
                     }`}
@@ -475,19 +489,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <div
                             className="w-full bg-[#0f172a] transition-all hover:brightness-110"
                             style={{ height: `${negPct}%` }}
-                            title={`Negotiation: ${item.displayNeg}`}
                           />
                           {/* Middle: Proposal (Vibrant Impiger Orange) */}
                           <div
                             className="w-full bg-[#ff6937] transition-all hover:brightness-110"
                             style={{ height: `${propPct}%` }}
-                            title={`Proposal: ${item.displayProp}`}
                           />
                           {/* Top: Qualification (Warm Peach/Gold) */}
                           <div
                             className="w-full bg-orange-200 transition-all rounded-t-md hover:brightness-110"
                             style={{ height: `${qualPct}%` }}
-                            title={`Qualification: ${item.displayQual}`}
                           />
                         </>
                       ) : (
@@ -509,67 +520,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               })}
             </div>
 
-            {/* Dynamic Tooltip: ONLY pops up on hover, hidden by default */}
-            {hoveredMonth && (() => {
-              const hoveredIndex = Math.max(
-                0,
-                pipelineData.findIndex((p) => p.month === hoveredMonth.month)
-              );
-              const totalItems = pipelineData.length;
-              const leftCalc = `calc(48px + (100% - 64px) * ${(hoveredIndex + 0.5) / totalItems})`;
-              const transformCalc =
-                hoveredIndex <= 1
-                  ? 'translateX(-15%)'
-                  : hoveredIndex >= totalItems - 2
-                  ? 'translateX(-85%)'
-                  : 'translateX(-50%)';
-              const arrowLeft =
-                hoveredIndex <= 1
-                  ? '25%'
-                  : hoveredIndex >= totalItems - 2
-                  ? '75%'
-                  : '50%';
+            {/* Dynamic Tooltip: Follows mouse cursor position */}
+            {hoveredMonth && mousePos && (() => {
+              const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1200;
+              const clampedX = Math.max(130, Math.min(viewportW - 130, mousePos.x));
+              const showBelow = mousePos.y < 180;
 
               return (
                 <div
-                  className="absolute top-1 z-30 pointer-events-none transition-all duration-200 ease-out animate-in fade-in zoom-in-95"
+                  className="fixed z-50 pointer-events-none"
                   style={{
-                    left: leftCalc,
-                    transform: transformCalc,
+                    left: `${clampedX}px`,
+                    top: showBelow ? `${mousePos.y + 18}px` : `${mousePos.y - 16}px`,
+                    transform: showBelow ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
                   }}
                 >
-                  <div className="bg-[#111827] text-white p-3 rounded-xl shadow-2xl text-xs space-y-1.5 border border-slate-700 min-w-[160px] relative">
-                    <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800 pb-1 flex justify-between items-center">
-                      <span className="font-bold text-slate-200">{hoveredMonth.month} {currentYear}</span>
+                  <div className="bg-[#111827] text-white p-3 rounded-xl shadow-2xl text-xs space-y-1.5 border border-slate-700 min-w-[210px] relative">
+                    <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800 pb-1 flex justify-between items-center gap-4">
+                      <span className="font-bold text-slate-200 whitespace-nowrap">{hoveredMonth.month} {currentYear}</span>
                       <span className="text-[#ff6937] font-bold">PIPELINE</span>
                     </div>
-                    <div className="flex items-center justify-between gap-3 text-slate-300">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-orange-200"></span>
+                    <div className="flex items-center justify-between gap-4 text-slate-300">
+                      <span className="flex items-center gap-1.5 whitespace-nowrap">
+                        <span className="w-2 h-2 rounded-full bg-orange-200 shrink-0"></span>
                         <span>Qualification</span>
                       </span>
-                      <span className="font-bold text-white font-mono">{hoveredMonth.displayQual}</span>
+                      <span className="font-bold text-white font-mono whitespace-nowrap">{hoveredMonth.displayQual}</span>
                     </div>
-                    <div className="flex items-center justify-between gap-3 text-slate-300">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-[#ff6937]"></span>
+                    <div className="flex items-center justify-between gap-4 text-slate-300">
+                      <span className="flex items-center gap-1.5 whitespace-nowrap">
+                        <span className="w-2 h-2 rounded-full bg-[#ff6937] shrink-0"></span>
                         <span>Proposals</span>
                       </span>
-                      <span className="font-bold text-white font-mono">{hoveredMonth.displayProp}</span>
+                      <span className="font-bold text-white font-mono whitespace-nowrap">{hoveredMonth.displayProp}</span>
                     </div>
-                    <div className="flex items-center justify-between gap-3 text-slate-300">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-white"></span>
+                    <div className="flex items-center justify-between gap-4 text-slate-300">
+                      <span className="flex items-center gap-1.5 whitespace-nowrap">
+                        <span className="w-2 h-2 rounded-full bg-white shrink-0"></span>
                         <span>Negotiation</span>
                       </span>
-                      <span className="font-bold text-white font-mono">{hoveredMonth.displayNeg}</span>
+                      <span className="font-bold text-white font-mono whitespace-nowrap">{hoveredMonth.displayNeg}</span>
                     </div>
 
-                    {/* Downward pointer caret */}
+                    {/* Pointer caret */}
                     <div
-                      className="absolute -bottom-1.5 w-3 h-3 bg-[#111827] rotate-45 border-r border-b border-slate-700"
+                      className={`absolute left-1/2 w-3 h-3 bg-[#111827] rotate-45 border-slate-700 ${
+                        showBelow
+                          ? '-top-1.5 border-l border-t'
+                          : '-bottom-1.5 border-r border-b'
+                      }`}
                       style={{
-                        left: arrowLeft,
                         transform: 'translateX(-50%) rotate(45deg)',
                       }}
                     />
