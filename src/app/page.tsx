@@ -203,6 +203,13 @@ export default function App() {
           }
         }
 
+        // Also notify Microsoft Teams group via TEAMS_WEBHOOK_URL
+        fetch('/api/teams/call-reminder', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ leadId: lead.id, minutesRemaining: mins }),
+        }).catch(() => {});
+
         newlySent.push(key);
       }
 

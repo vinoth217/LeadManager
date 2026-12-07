@@ -1,6 +1,6 @@
 import { Lead } from '@/types';
 
-export type TeamsAlertEventType = 'NEW_LEAD' | 'STATUS_UPDATE' | 'CALL_SCHEDULED' | 'REASSIGNED' | 'LEVEL_PROMOTION';
+export type TeamsAlertEventType = 'NEW_LEAD' | 'STATUS_UPDATE' | 'CALL_SCHEDULED' | 'CALL_REMINDER' | 'REASSIGNED' | 'LEVEL_PROMOTION';
 
 interface SendTeamsOptions {
   previousStatus?: string;
@@ -8,6 +8,7 @@ interface SendTeamsOptions {
   promotedBy?: string;
   assignedReason?: string;
   updatedBy?: string;
+  minutesRemaining?: number;
   customWebhookUrl?: string;
 }
 
@@ -53,6 +54,10 @@ export async function sendTeamsLeadAlert(
   } else if (eventType === 'CALL_SCHEDULED') {
     title = `📞 Discovery Call Scheduled: ${lead.customer}`;
     themeColor = '10B981';
+  } else if (eventType === 'CALL_REMINDER') {
+    const mins = options.minutesRemaining ?? 30;
+    title = `⏰ Call Starting in ${mins} min: ${lead.customer}`;
+    themeColor = 'F59E0B';
   } else if (eventType === 'REASSIGNED') {
     title = `👤 Lead Reassigned: ${lead.customer}`;
     themeColor = 'F97316';
@@ -97,6 +102,10 @@ export async function sendTeamsLeadAlert(
     facts.push({
       title: 'Meeting Time:',
       value: `${lead.scheduledCall.date} at ${lead.scheduledCall.time} (${lead.scheduledCall.type || 'Call'})`,
+    });
+    facts.push({
+      title: 'Meeting Status:',
+      value: lead.scheduledCall.status || 'Scheduled',
     });
   }
 
