@@ -169,6 +169,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
   // Level & Basic Client Information State
   const [customerName, setCustomerName] = useState('');
   const [companyName, setCompanyName] = useState('');
+  const [verifiedCompanyVal, setVerifiedCompanyVal] = useState('');
   const [emailVal, setEmailVal] = useState('');
   const [phoneVal, setPhoneVal] = useState('');
   const [focusAreaVal, setFocusAreaVal] = useState('');
@@ -199,6 +200,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
 
   // Promotion States
   const [isPromotingToLevel2, setIsPromotingToLevel2] = useState(false);
+  const [level2RoutingError, setLevel2RoutingError] = useState<string | null>(null);
   const [level2PromotionResult, setLevel2PromotionResult] = useState<{
     assignedTo: string;
     confidence: number;
@@ -305,22 +307,26 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
     setPhoneVal(lead.phone || '');
     setFocusAreaVal(lead.focusArea || '');
     setMessageVal(lead.message || '');
-    setBudgetVal(lead.estimatedBudget || '');
-    setTimelineVal(lead.timeline || '');
     setLevel1Notes(lead.levelData?.level1Notes || '');
     setCheckIdVerified(lead.levelData?.level1Verified ?? true);
     setLevel2PromotionResult(null);
+    setLevel2RoutingError(null);
     setActiveLevel((lead.workflowLevel as 1 | 2 | 3) || 1);
 
-    // Hydrate Call Discussion & Quality Rating (strictly for Lead Manager call notes, not client web message)
+    // Hydrate Call Discussion & Discovery Intake (keep empty if no L1 call discovery data exists in DB)
     const initialCallDiscussion = lead.levelData?.level1CallDiscussion || '';
     setCallDiscussionVal(initialCallDiscussion);
 
     const hasPriorCallNotes = Boolean(
       lead.levelData?.level1CallDiscussion ||
-      (lead.levelData?.level1Rating && lead.levelData.level1Rating > 0 && lead.estimatedBudget)
+      lead.levelData?.level1CompletedAt ||
+      (typeof lead.levelData?.level1Rating === 'number' && lead.levelData.level1Rating > 0)
     );
     setHasEvaluatedCall(hasPriorCallNotes);
+
+    setBudgetVal(hasPriorCallNotes ? (lead.estimatedBudget || '') : '');
+    setVerifiedCompanyVal(hasPriorCallNotes ? (lead.company || '') : '');
+    setTimelineVal(hasPriorCallNotes ? (lead.timeline || '') : '');
 
     const initialRating = Number(lead.levelData?.level1Rating || (hasPriorCallNotes ? lead.score : 0));
     setQualityRatingVal(initialRating);
@@ -544,7 +550,10 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         const data = await res.json();
         if (data.extraction) {
           if (data.extraction.budget) setBudgetVal(data.extraction.budget);
-          if (data.extraction.company) setCompanyName(data.extraction.company);
+          if (data.extraction.company) {
+            setVerifiedCompanyVal(data.extraction.company);
+            setCompanyName(data.extraction.company);
+          }
           if (data.extraction.timeline) setTimelineVal(data.extraction.timeline);
           if (data.extraction.callDiscussion) setCallDiscussionVal(data.extraction.callDiscussion);
           if (data.extraction.handOffNotes) setLevel1Notes(data.extraction.handOffNotes);
@@ -636,6 +645,21 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
    */
   const handlePromoteToLevel2 = async () => {
     if (!lead) return;
+
+    const missingFields: string[] = [];
+    if (!budgetVal.trim()) missingFields.push('1. Client Budget');
+    if (!verifiedCompanyVal.trim()) missingFields.push('2. Company Name');
+    if (!timelineVal.trim()) missingFields.push('3. Expected Timeline');
+    if (!callDiscussionVal.trim()) missingFields.push('4. Call Discussion Notes');
+
+    if (missingFields.length > 0) {
+      setLevel2RoutingError(
+        `Please fill in all required Level 1 discovery fields before calling Gemini AI: ${missingFields.join(', ')}.`
+      );
+      return;
+    }
+
+    setLevel2RoutingError(null);
     setIsPromotingToLevel2(true);
     try {
       const res = await fetch(`/api/leads/${lead.id}/promote`, {
@@ -647,7 +671,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
           notes: level1Notes || 'Basic client info and call discussion verified by Level 1 Lead Manager.',
           basicInfo: {
             customer: customerName,
-            company: companyName,
+            company: verifiedCompanyVal.trim() || companyName,
             email: emailVal,
             phone: phoneVal,
             focusArea: focusAreaVal,
@@ -907,7 +931,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customer: customerName,
-          company: companyName,
+          company: verifiedCompanyVal.trim() || companyName,
           email: emailVal,
           phone: phoneVal,
           focusArea: focusAreaVal,
@@ -952,7 +976,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          company: companyName,
+          company: verifiedCompanyVal.trim() || companyName,
           estimatedBudget: budgetVal,
           timeline: timelineVal,
           levelData: updatedLevelData,
@@ -1028,7 +1052,7 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customer: customerName,
-          company: companyName,
+          company: verifiedCompanyVal.trim() || companyName,
           email: emailVal,
           phone: phoneVal,
           focusArea: focusAreaVal,
@@ -1336,40 +1360,9 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Mobile Number *
-                    </label>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setCallModalPlatform('twilio')}
-                        className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 px-2 py-0.5 rounded border border-rose-200 transition-all active:scale-95 cursor-pointer shadow-2xs"
-                        title="Click-to-Call via Twilio"
-                      >
-                        <Phone className="w-2.5 h-2.5" />
-                        <span>Twilio</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCallModalPlatform('gmeet')}
-                        className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200 transition-all active:scale-95 cursor-pointer shadow-2xs"
-                        title="Open Google Meet call details"
-                      >
-                        <Video className="w-2.5 h-2.5" />
-                        <span>GMeet</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCallModalPlatform('teams')}
-                        className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded border border-indigo-200 transition-all active:scale-95 cursor-pointer shadow-2xs"
-                        title="Open Microsoft Teams call details"
-                      >
-                        <PhoneCall className="w-2.5 h-2.5" />
-                        <span>Teams</span>
-                      </button>
-                    </div>
-                  </div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Mobile Number *
+                  </label>
                   <div className="relative">
                     <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                     <input
@@ -1503,31 +1496,11 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setCallModalPlatform('twilio')}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
-                      title="Click-to-Call via Twilio"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+                      title="Make a call via Twilio, WhatsApp, Google Meet, or Teams"
                     >
-                      <Phone className="w-3.5 h-3.5 text-rose-100" />
-                      <span>Twilio Call</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setCallModalPlatform('gmeet')}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
-                      title="Open Google Meet call details"
-                    >
-                      <Video className="w-3.5 h-3.5 text-emerald-100" />
-                      <span>Google Meet</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setCallModalPlatform('teams')}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
-                      title="Open Microsoft Teams call details"
-                    >
-                      <PhoneCall className="w-3.5 h-3.5 text-indigo-100" />
-                      <span>Teams</span>
+                      <PhoneCall className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Make a call</span>
                     </button>
 
                     <button
@@ -1744,8 +1717,8 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
                       <Building className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                       <input
                         type="text"
-                        value={companyName}
-                        onChange={(e) => setCompanyName(e.target.value)}
+                        value={verifiedCompanyVal}
+                        onChange={(e) => setVerifiedCompanyVal(e.target.value)}
                         placeholder="Enter verified company name from call"
                         className="w-full pl-8 text-xs font-semibold text-slate-800 bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-orange-400"
                       />
@@ -2015,35 +1988,44 @@ export const LeadDetailModal: React.FC<LeadDetailModalProps> = ({
             {/* SUBMIT TO LEVEL 2 (SALES TEAM) VIA GEMINI AI             */}
             {/* ======================================================== */}
             {currentWorkflowLevel === 1 && (
-              <div className="p-3.5 bg-gradient-to-r from-blue-900 to-indigo-950 text-white rounded-xl shadow-md border border-blue-800/80 flex flex-col sm:flex-row items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
-                    <Sparkles className="w-4 h-4 text-amber-400 animate-pulse" />
-                    <span>Gemini AI Intelligent Level 2 Routing</span>
+              <div className="p-3.5 bg-gradient-to-r from-blue-900 to-indigo-950 text-white rounded-xl shadow-md border border-blue-800/80 space-y-2.5">
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                      <Sparkles className="w-4 h-4 text-amber-400 animate-pulse" />
+                      <span>Gemini AI Intelligent Level 2 Routing</span>
+                    </div>
+                    <p className="text-[11px] text-blue-100 max-w-md">
+                      Gemini AI evaluates the 4 client inputs (Budget: <strong>{budgetVal || 'Pending'}</strong>, Company: <strong>{verifiedCompanyVal || 'Pending'}</strong>, Timeline: <strong>{timelineVal || 'Pending'}</strong>, Call Notes) to assign the best Level 2 Sales specialist with an estimated <strong>{conversionProbVal}% conversion ratio ({conversionRatioVal})</strong>.
+                    </p>
                   </div>
-                  <p className="text-[11px] text-blue-100 max-w-md">
-                    Gemini AI evaluates the 4 client inputs (Budget: <strong>{budgetVal}</strong>, Company: <strong>{companyName}</strong>, Timeline: <strong>{timelineVal}</strong>, Call Notes) to assign the best Level 2 Sales specialist with an estimated <strong>{conversionProbVal}% conversion ratio ({conversionRatioVal})</strong>.
-                  </p>
+
+                  <button
+                    type="button"
+                    onClick={handlePromoteToLevel2}
+                    disabled={isPromotingToLevel2}
+                    className="w-full sm:w-auto px-4 py-2 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-lg text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2 shrink-0 disabled:opacity-60 cursor-pointer"
+                  >
+                    {isPromotingToLevel2 ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Gemini AI Assigning Sales Specialist...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Submit to Level 2 Sales • {conversionProbVal}% Conv. Ratio</span>
+                      </>
+                    )}
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handlePromoteToLevel2}
-                  disabled={isPromotingToLevel2}
-                  className="w-full sm:w-auto px-4 py-2 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-lg text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2 shrink-0 disabled:opacity-60 cursor-pointer"
-                >
-                  {isPromotingToLevel2 ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Gemini AI Assigning Sales Specialist...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Submit to Level 2 Sales • {conversionProbVal}% Conv. Ratio</span>
-                    </>
-                  )}
-                </button>
+                {level2RoutingError && (
+                  <div className="p-2.5 bg-rose-500/20 border border-rose-400/50 text-rose-100 rounded-lg text-[11px] font-medium flex items-start gap-2">
+                    <BadgeAlert className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                    <span>{level2RoutingError}</span>
+                  </div>
+                )}
               </div>
             )}
 

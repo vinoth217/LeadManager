@@ -4,11 +4,16 @@ import twilio from 'twilio';
 const DEFAULT_FROM_NUMBER = '+17372508034';
 
 function normalizePhone(raw: string): string {
-  const cleaned = raw.replace(/[\s\-()]/g, '').trim();
+  const isWhatsApp = /^whatsapp:/i.test(raw.trim());
+  const stripped = raw.replace(/^whatsapp:/i, '').trim();
+  const cleaned = stripped.replace(/[\s\-()]/g, '').trim();
   if (!cleaned) return '';
-  if (cleaned.startsWith('+')) return cleaned;
-  if (/^\d{10}$/.test(cleaned)) return `+91${cleaned}`;
-  return `+${cleaned}`;
+  const e164 = cleaned.startsWith('+')
+    ? cleaned
+    : /^\d{10}$/.test(cleaned)
+    ? `+91${cleaned}`
+    : `+${cleaned}`;
+  return isWhatsApp ? `whatsapp:${e164}` : e164;
 }
 
 async function handleVoiceWebhook(request: Request): Promise<NextResponse> {

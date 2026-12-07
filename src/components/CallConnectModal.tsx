@@ -20,11 +20,14 @@ import {
   PhoneOff,
   Headphones,
   Info,
+  MessageCircle,
+  FileText,
+  Send,
 } from 'lucide-react';
 import { Device, Call } from '@twilio/voice-sdk';
 import { Lead } from '@/types';
 
-export type CallPlatform = 'twilio' | 'gmeet' | 'teams';
+export type CallPlatform = 'twilio' | 'whatsapp' | 'gmeet' | 'teams';
 type TwilioMode = 'browser' | 'bridge';
 
 interface CallConnectModalProps {
@@ -50,8 +53,9 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
   const [twilioMode, setTwilioMode] = useState<TwilioMode>('bridge');
   const [copiedField, setCopiedField] = useState<'email' | 'phone' | null>(null);
 
-  // Shared client phone number
+  // Shared client phone number & Teams email
   const [toNumber, setToNumber] = useState('');
+  const [teamsEmail, setTeamsEmail] = useState('');
 
   // Browser WebRTC (@twilio/voice-sdk) State
   const deviceRef = useRef<Device | null>(null);
@@ -72,6 +76,19 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
   const [callSid, setCallSid] = useState<string | null>(null);
   const [callStatus, setCallStatus] = useState<string | null>(null);
   const [callError, setCallError] = useState<string | null>(null);
+
+  // WhatsApp Business Calling (Option 2) State
+  const [waFromNumber, setWaFromNumber] = useState('+17372508034');
+  const [waPermissionStatus, setWaPermissionStatus] = useState<string | null>(null);
+  const [isSendingWaPermission, setIsSendingWaPermission] = useState(false);
+  const [isStartingWaCall, setIsStartingWaCall] = useState(false);
+  const [waCallSid, setWaCallSid] = useState<string | null>(null);
+  const [waCallStatus, setWaCallStatus] = useState<string | null>(null);
+  const [waError, setWaError] = useState<string | null>(null);
+  const [waTranscript, setWaTranscript] = useState('');
+  const [waRecordingUrl, setWaRecordingUrl] = useState<string | null>(null);
+  const [isSavingWaTranscript, setIsSavingWaTranscript] = useState(false);
+  const [waTranscriptSaved, setWaTranscriptSaved] = useState(false);
 
   const cleanupBrowserDevice = useCallback(() => {
     try {
@@ -102,6 +119,7 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
     }
 
     setToNumber(lead.phone || '');
+    setTeamsEmail(lead.email || '');
     setAgentPhone('');
     setShowAgentBridge(false);
     setCallSid(null);
@@ -109,6 +127,13 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
     setCallError(null);
     setBrowserError(null);
     setMissingEnvVars([]);
+    setWaPermissionStatus(null);
+    setWaCallSid(null);
+    setWaCallStatus(null);
+    setWaError(null);
+    setWaTranscript('');
+    setWaRecordingUrl(null);
+    setWaTranscriptSaved(false);
 
     if (typeof window !== 'undefined') {
       const savedFrom = localStorage.getItem('twilio_from_number') || '';
@@ -116,12 +141,21 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
       localStorage.removeItem('twilio_agent_phone');
     }
 
-    // Fetch default Twilio Caller ID
+    // Fetch default Twilio Caller ID & WhatsApp Business Calling config
     fetch('/api/twilio/call')
       .then((r) => r.json())
       .then((data) => {
         if (data?.defaultFromNumber) {
           setFromNumber((prev) => prev || data.defaultFromNumber);
+        }
+      })
+      .catch(() => {});
+
+    fetch('/api/twilio/whatsapp-call')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.whatsappNumber) {
+          setWaFromNumber(data.whatsappNumber);
         }
       })
       .catch(() => {});
@@ -156,6 +190,37 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
 
     return () => clearInterval(timer);
   }, [isOpen, callSid, callStatus]);
+
+  // Poll live WhatsApp Business call status, recording & transcript
+  useEffect(() => {
+    if (!isOpen || !waCallSid) return;
+    const terminalStatuses = ['completed', 'failed', 'busy', 'no-answer', 'canceled'];
+    if (waCallStatus && terminalStatuses.includes(waCallStatus)) return;
+
+    const timer = setInterval(async () => {
+      try {
+        const [statusRes, transcriptRes] = await Promise.all([
+          fetch(`/api/twilio/whatsapp-call?callSid=${encodeURIComponent(waCallSid)}`),
+          fetch(`/api/twilio/whatsapp-transcript?callSid=${encodeURIComponent(waCallSid)}`),
+        ]);
+
+        if (statusRes.ok) {
+          const sData = await statusRes.json();
+          if (sData.status) setWaCallStatus(sData.status);
+          if (sData.recordingUrl) setWaRecordingUrl(sData.recordingUrl);
+        }
+        if (transcriptRes.ok) {
+          const tData = await transcriptRes.json();
+          if (tData.transcript) setWaTranscript(tData.transcript);
+          if (tData.recordingUrl) setWaRecordingUrl(tData.recordingUrl);
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 2500);
+
+    return () => clearInterval(timer);
+  }, [isOpen, waCallSid, waCallStatus]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -328,9 +393,119 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
     }
   };
 
+  /**
+   * WhatsApp Business Calling (Option 2): Step 1 - Request Call Permission
+   */
+  const handleWaRequestPermission = async () => {
+    setWaError(null);
+    setWaPermissionStatus(null);
+    if (!toNumber.trim()) {
+      setWaError('Please enter a client WhatsApp phone number.');
+      return;
+    }
+
+    setIsSendingWaPermission(true);
+    try {
+      const res = await fetch('/api/twilio/whatsapp-call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'request_permission',
+          to: toNumber.trim(),
+          from: waFromNumber.trim() || undefined,
+          leadName: lead.customer,
+          leadId: lead.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setWaError(data.error || 'Failed to send WhatsApp call permission request.');
+        return;
+      }
+      setWaPermissionStatus(`Permission request sent (${data.status || 'queued'})`);
+    } catch {
+      setWaError('Network error while requesting WhatsApp call permission.');
+    } finally {
+      setIsSendingWaPermission(false);
+    }
+  };
+
+  /**
+   * WhatsApp Business Calling (Option 2): Step 2 - Start WhatsApp Voice Call + Transcript
+   */
+  const handleWaStartCall = async () => {
+    setWaError(null);
+    setWaCallSid(null);
+    setWaCallStatus(null);
+    setWaTranscript('');
+    setWaRecordingUrl(null);
+    setWaTranscriptSaved(false);
+
+    if (!toNumber.trim()) {
+      setWaError('Please enter a client WhatsApp phone number.');
+      return;
+    }
+
+    setIsStartingWaCall(true);
+    try {
+      const res = await fetch('/api/twilio/whatsapp-call', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'start_call',
+          to: toNumber.trim(),
+          from: waFromNumber.trim() || undefined,
+          leadName: lead.customer,
+          leadId: lead.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setWaError(data.error || 'Failed to initiate WhatsApp Business call.');
+        return;
+      }
+      setWaCallSid(data.callSid);
+      setWaCallStatus(data.status || 'queued');
+    } catch {
+      setWaError('Network error while starting WhatsApp Business call.');
+    } finally {
+      setIsStartingWaCall(false);
+    }
+  };
+
+  const handleSaveWaTranscript = async () => {
+    if (!waTranscript.trim()) return;
+    setIsSavingWaTranscript(true);
+    try {
+      const existingNotes = (lead.levelData?.level1CallDiscussion || '').trim();
+      const waSection = `[WhatsApp Call Transcript]\n${waTranscript.trim()}`;
+      const nextDiscussion = existingNotes ? `${existingNotes}\n\n${waSection}` : waSection;
+
+      const res = await fetch(`/api/leads/${lead.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          levelData: {
+            ...(lead.levelData || {}),
+            level1CallDiscussion: nextDiscussion,
+          },
+        }),
+      });
+      if (res.ok) {
+        setWaTranscriptSaved(true);
+        setTimeout(() => setWaTranscriptSaved(false), 3000);
+      }
+    } catch {
+      setWaError('Failed to save transcript to lead notes.');
+    } finally {
+      setIsSavingWaTranscript(false);
+    }
+  };
+
   const gmeetUrl = 'https://meet.google.com/new';
+  const teamsTarget = teamsEmail.trim() || lead.email || '';
   const teamsUrl = `https://teams.microsoft.com/l/call/0/0?users=${encodeURIComponent(
-    lead.email || ''
+    teamsTarget
   )}`;
 
   const isBrowserCallActive =
@@ -459,44 +634,57 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
           </div>
 
           {/* Platform Tabs */}
-          <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+          <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
             <button
               type="button"
               onClick={() => setSelectedPlatform('twilio')}
-              className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                 selectedPlatform === 'twilio'
                   ? 'bg-white text-rose-700 shadow-xs border border-rose-200'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <Phone className="w-3.5 h-3.5" />
-              <span>Twilio Call</span>
+              <Phone className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Twilio</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedPlatform('whatsapp')}
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                selectedPlatform === 'whatsapp'
+                  ? 'bg-white text-emerald-700 shadow-xs border border-emerald-200'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">WhatsApp</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSelectedPlatform('gmeet')}
-              className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                 selectedPlatform === 'gmeet'
-                  ? 'bg-white text-emerald-700 shadow-xs border border-emerald-200'
+                  ? 'bg-white text-teal-700 shadow-xs border border-teal-200'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <Video className="w-3.5 h-3.5" />
-              <span>Google Meet</span>
+              <Video className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Meet</span>
             </button>
 
             <button
               type="button"
               onClick={() => setSelectedPlatform('teams')}
-              className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
                 selectedPlatform === 'teams'
                   ? 'bg-white text-indigo-700 shadow-xs border border-indigo-200'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
-              <PhoneCall className="w-3.5 h-3.5" />
-              <span>Teams</span>
+              <PhoneCall className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Teams</span>
             </button>
           </div>
 
@@ -771,6 +959,142 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
                 </div>
               )}
             </div>
+          ) : selectedPlatform === 'whatsapp' ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+                  <MessageCircle className="w-4 h-4 text-emerald-600" />
+                  <span>WhatsApp Business Calling</span>
+                </div>
+                <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  API + Transcript
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                    Client WhatsApp (To) *
+                  </label>
+                  <input
+                    type="tel"
+                    value={toNumber}
+                    onChange={(e) => setToNumber(e.target.value)}
+                    placeholder="+919600142372"
+                    className="w-full bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                    WABA Sender (From)
+                  </label>
+                  <input
+                    type="tel"
+                    value={waFromNumber}
+                    onChange={(e) => setWaFromNumber(e.target.value)}
+                    placeholder="+17372508034"
+                    className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                  />
+                </div>
+              </div>
+
+              {waError && (
+                <div className="p-2.5 bg-rose-100 border border-rose-300 text-rose-900 rounded-lg text-[11px] flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{waError}</span>
+                </div>
+              )}
+
+              {waPermissionStatus && (
+                <div className="p-2 bg-emerald-100/80 border border-emerald-300 text-emerald-900 rounded-lg text-[11px] flex items-center gap-1.5 font-medium">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>{waPermissionStatus}</span>
+                </div>
+              )}
+
+              {waCallSid && (
+                <div className="p-2.5 bg-white border border-emerald-200 text-emerald-900 rounded-lg text-[11px] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>WhatsApp Call: <strong className="uppercase">{waCallStatus || 'queued'}</strong></span>
+                  </div>
+                  <span className="text-[10px] font-mono text-emerald-700 truncate max-w-[120px]">
+                    {waCallSid}
+                  </span>
+                </div>
+              )}
+
+              {/* Step 1 & Step 2 Buttons */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleWaRequestPermission}
+                  disabled={isSendingWaPermission}
+                  className="flex items-center justify-center gap-1.5 py-2 px-3 bg-white hover:bg-emerald-50 disabled:opacity-60 text-emerald-800 border border-emerald-300 rounded-xl text-[11px] font-bold transition-all cursor-pointer"
+                >
+                  {isSendingWaPermission ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  <span>1. Request Permission</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleWaStartCall}
+                  disabled={isStartingWaCall}
+                  className="flex items-center justify-center gap-1.5 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl text-[11px] font-bold shadow-sm transition-all cursor-pointer"
+                >
+                  {isStartingWaCall ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <PhoneCall className="w-3.5 h-3.5" />
+                  )}
+                  <span>2. Start WA Voice Call</span>
+                </button>
+              </div>
+
+              {/* Live / Post-Call Transcript & Recording Box */}
+              {(waTranscript || waRecordingUrl || waCallSid) && (
+                <div className="bg-white rounded-lg border border-emerald-200 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    <span className="flex items-center gap-1">
+                      <FileText className="w-3 h-3 text-emerald-600" />
+                      <span>WhatsApp Call Transcript</span>
+                    </span>
+                    {waRecordingUrl && (
+                      <a
+                        href={waRecordingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-emerald-700 hover:underline flex items-center gap-0.5 normal-case"
+                      >
+                        <span>Recording</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200/80 rounded p-2 max-h-24 overflow-y-auto whitespace-pre-wrap">
+                    {waTranscript || 'Waiting for live speech transcript from /api/twilio/whatsapp-transcript (requires PUBLIC_BASE_URL + approved WABA)...'}
+                  </div>
+                  {waTranscript && (
+                    <button
+                      type="button"
+                      onClick={handleSaveWaTranscript}
+                      disabled={isSavingWaTranscript}
+                      className="w-full py-1.5 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      {waTranscriptSaved
+                        ? '✓ Saved to Lead Call Discussion'
+                        : isSavingWaTranscript
+                        ? 'Saving Transcript...'
+                        : 'Save Transcript to Lead Notes'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           ) : selectedPlatform === 'gmeet' ? (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
               <div className="space-y-1">
@@ -803,16 +1127,43 @@ export const CallConnectModal: React.FC<CallConnectModalProps> = ({
                   <span>Microsoft Teams Direct Call</span>
                 </div>
                 <p className="text-[11px] text-indigo-800/80 leading-relaxed">
-                  Connect directly with <strong>{lead.customer}</strong> on Microsoft Teams using{' '}
-                  <strong>{lead.email || lead.phone}</strong>.
+                  Connect directly with <strong>{lead.customer}</strong> on Microsoft Teams using their client email ID.
                 </p>
               </div>
+
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-indigo-900/70 block mb-1">
+                  Client Email ID *
+                </label>
+                <div className="relative">
+                  <Mail className="w-3.5 h-3.5 text-indigo-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="email"
+                    value={teamsEmail}
+                    onChange={(e) => setTeamsEmail(e.target.value)}
+                    placeholder="client@company.com"
+                    className="w-full bg-white border border-indigo-200 rounded-lg pl-8 pr-3 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                  />
+                </div>
+              </div>
+
               <a
-                href={teamsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={onClose}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all active:scale-[0.98]"
+                href={teamsTarget ? teamsUrl : '#'}
+                target={teamsTarget ? '_blank' : undefined}
+                rel={teamsTarget ? 'noopener noreferrer' : undefined}
+                onClick={(e) => {
+                  if (!teamsTarget) {
+                    e.preventDefault();
+                    return;
+                  }
+                  onClose();
+                }}
+                aria-disabled={!teamsTarget}
+                className={`w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-bold shadow-sm transition-all ${
+                  teamsTarget
+                    ? 'bg-indigo-600 hover:bg-indigo-700 text-white active:scale-[0.98]'
+                    : 'bg-indigo-300 text-white cursor-not-allowed'
+                }`}
               >
                 <PhoneCall className="w-4 h-4" />
                 <span>Call on Microsoft Teams</span>
